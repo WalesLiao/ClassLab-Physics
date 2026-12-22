@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "ClassLab·Physics 物理实验室",
+  "version": "1.0.0",
+  "releasedAt": "2026-12-22",
+  "downloadUrl": "https://github.com/WalesLiao/ClassLab-Physics/releases/latest",
+  "changelog": [
+    "物理实验室 1.0.0 正式版：电路、力学、单摆、动量守恒、几何光学与波动光学共 11 个内置实验。",
+    "首选项支持系统默认、每个元件默认性质、启动首页与可自定义快捷键。",
+    "支持 .clab 实验文件的加密保存、拖放打开与启动参数打开。",
+    "「关于」改为目录式页面，加入 GPL-3.0 开源许可、完整用户协议与开源致谢。",
+    "新增应用内检查更新：由用户主动读取 GitHub 上的 version.json，只提示更新、不自动下载。"
+  ]
+}
