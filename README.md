@@ -1,0 +1,127 @@
+# ClassLab·Physics 物理实验室
+
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
+[![Offline](https://img.shields.io/badge/runtime-offline-2ea44f.svg)](#)
+
+面向高中物理课堂的本地虚拟实验演示工具。**纯 Canvas 2D、零前端依赖、单版本、默认完全离线**；内置电路、运动学与动力学、单摆、动量守恒、几何光学与波动光学共 **11 个实验**。
+
+- 开发者：**WalesLiao**
+- 版本：**1.0.0**
+- 仓库：<https://github.com/WalesLiao/ClassLab-Physics>
+- 开源许可证：**GNU General Public License v3.0（GPL-3.0）** — <https://www.gnu.org/licenses/gpl-3.0.html>
+
+## 功能亮点
+
+- **11 个内置实验**：两灯串联、两灯并联、电源电动势与内阻、路端电压、电容充放电、平抛运动、牛顿第二定律、单摆、动量守恒、玻璃砖折射、双缝干涉。
+- **18 个可放置元件**：电路 9 种、力学 7 种、光学 2 种；实验专用装置只在预设中出现。
+- **完整教学交互**：元件连线、旋转、图层、属性调节、实时读数、数据记录与 CSV 导出、PNG 截图、图表。
+- **实验文件 `.clab`**：本地另存、加密混淆、拖放打开；支持把文件拖到 exe 快捷方式打开。
+- **首选项**：系统默认（重力、空气阻力、比例尺、启动时首页）、每个元件默认性质、23 项可自定义快捷键。
+- **教程与关于**：内置 39 页图文教程；关于页采用目录式，含软件信息、完整用户协议、GPL 开源许可与致谢、项目仓库、检查更新。
+- **检查更新**：用户主动从 GitHub 读取公开版本信息，发现新版本只提示并打开下载页，不自动下载、不自动覆盖。
+- **绿色 exe 文件夹**：发布包内含 `ClassLab-Physics.exe`（原生 WinForms + WebView2 窗口宿主）与完整离线资源，任务栏名称/图标由本软件窗口提供；无需安装 Node/Python，不写注册表。
+- **安装器**：Inno Setup 安装版默认装到 `C:\Program Files\ClassLab-Physics`（UAC 管理员确认），创建开始菜单/可选桌面快捷方式并注册 `.clab` 文件关联。
+
+## 快速开始
+
+### 下载
+
+- **Release 下载**：<https://github.com/WalesLiao/ClassLab-Physics/releases>
+- 安装版：`ClassLab-Physics-Release-1.0.0-setup.exe`（默认安装到 `C:\Program Files\ClassLab-Physics`）
+- 便携版：`ClassLab-Physics-1.0.0-win-x64.zip`（解压后直接运行 exe，不写注册表）
+
+### 使用发布包
+
+1. 下载/解压 `ClassLab-Physics-1.0.0-win-x64.zip`。
+2. 双击 `ClassLab-Physics-1.0.0\ClassLab-Physics.exe`。
+3. 在顶部「实验」菜单选择内置实验，点「继续」开始演示；右侧可改属性并查看读数。
+
+系统要求：Windows 10/11 x64，已安装 Microsoft Edge WebView2 Runtime（Windows 10/11 通常随 Edge 自带）。
+
+### 从源码运行
+
+```powershell
+# 方式一：双击 start.bat；或直接运行：
+.\start.bat
+
+# 方式二（开发/浏览器）：
+# 也可用 Edge 以 --allow-file-access-from-files 打开 index.html，或任意现代浏览器直接打开 index.html。
+```
+
+### 从源码构建 exe 文件夹
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build_release.ps1
+```
+
+输出到 `dist/ClassLab-Physics-1.0.0/` 与 `dist/ClassLab-Physics-1.0.0-win-x64.zip`。发布包只含运行文件、exe、LICENSE、NOTICE、version.json，**不包含 README 或 Markdown 用户协议**。
+
+## 文档
+
+- [使用文档](docs/使用文档.md)：快速上手、界面、功能教程、11 个实验步骤、18 个元件、首选项、快捷键、文件与常见问题。
+- [技术文档](docs/技术文档.md)：架构、模块、`.clab` 格式、物理求解、编辑器、首选项、更新、安全、测试与构建。
+
+软件内「设置 → 教程」有与本文档对应的 39 页教程（10 个功能、11 个实验、18 个元件）；「设置 → 关于 ClassLab·Physics」包含完整软件信息、用户协议、开源许可与致谢、项目仓库及检查更新。
+
+## 测试
+
+```powershell
+# 静态与历史目录检查
+python tools/check_sources.py
+python tools/check_target.py
+python tools/check_experiments.py --md
+
+# 单元测试
+node test/run_tests.mjs
+node test/kinematics_tests.mjs
+node test/pendulum_tests.mjs
+node test/wire_tests.mjs
+
+# 浏览器验收（headless Edge）
+node test/acceptance.mjs
+node test/acceptance_ui.mjs
+node test/acceptance_m1.mjs
+node test/acceptance_m2.mjs
+node test/acceptance_pendulum.mjs
+node test/acceptance_rc.mjs
+node test/acceptance_e14.mjs
+node test/acceptance_l8.mjs
+node test/acceptance_l6.mjs
+node test/acceptance_l2.mjs
+node test/acceptance_release.mjs
+```
+
+> 浏览器测试通过 CDP 启动独立配置的 headless Edge；请勿在桌面正在编辑时使用会结束所有 Edge 进程的旧式便利脚本。详见测试脚本头部。
+
+## 数据与隐私
+
+- 软件默认离线运行，不登录、不上传实验数据；实验文件保存在本地。
+- 仅当用户主动点击「关于 → 检查更新 → 检查更新」时，才通过 HTTPS 读取 GitHub 上本项目公开的版本信息（只读、无 token、无查询数据上传）。
+- 除该操作外没有外部网络请求；CSP 限制外部连接。
+- `.clab` 是自定义头 + ZIP 混淆格式，用于避免被文本编辑器误读，**不是强加密**，请勿用于敏感数据。
+- 原生窗口的 WebView2 数据默认保存在 exe 同目录 `webview-data`（回退 `%LOCALAPPDATA%\ClassLab-Physics\WebView2`），不影响日常浏览器。
+
+## 开源许可与致谢
+
+本项目以 **GPL-3.0** 开源。许可证全文见 <https://www.gnu.org/licenses/gpl-3.0.html>；软件目录的 `LICENSE` 为标准英文全文，`NOTICE` 为致谢与第三方许可说明。
+
+致谢（许可证名与仓库链接）：
+
+- **Chromium** — BSD-3-Clause — <https://github.com/chromium/chromium>
+- **Microsoft Edge WebView2 Runtime** — Microsoft 专有许可（非开源组件，底层 Chromium 按 BSD-3-Clause） — <https://learn.microsoft.com/microsoft-edge/webview2/>
+- **Microsoft.Web.WebView2 SDK（Core / WinForms / WebView2Loader DLL）** — BSD-3-Clause（WebView2 SDK LICENSE） — <https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50>（随包 `licenses/LICENSE-WebView2.txt` 与 `licenses/NOTICE-WebView2.txt`）
+- **Antlr3.Runtime 3.5.2-rc1** — BSD-3-Clause — <https://github.com/antlr/antlr3>（WebView2 SDK NOTICE 列出的第三方组件）
+- **StringTemplate4 4.0.9-rc1** — BSD-3-Clause — <https://github.com/antlr/stringtemplate4>（WebView2 SDK NOTICE 列出的第三方组件）
+- **.NET Framework 4.x / C# 编译器（csc.exe）/ Windows Forms / System.Drawing** — Microsoft .NET Framework 许可（参考源 MIT） — <https://github.com/microsoft/referencesource>（exe 窗口宿主编译与消息弹窗）
+- **Windows PowerShell** — MIT — <https://github.com/PowerShell/PowerShell>（构建脚本 zip 与 start.bat 路径编码）
+- **Node.js** — MIT — <https://github.com/nodejs/node>（仅开发期测试）
+- **Python** — PSF-2.0 — <https://github.com/python/cpython>（仅开发期脚本）
+- **Pillow** — HPND — <https://github.com/python-pillow/Pillow>（仅开发期图像处理）
+
+另参考 WHATWG HTML Standard、W3C DOM/Canvas 2D 标准与 MDN Web Docs。完整说明见 `NOTICE`。
+
+## 许可证官方链接
+
+- GNU GPL v3.0：<https://www.gnu.org/licenses/gpl-3.0.html>
+- GPL 纯文本：<https://www.gnu.org/licenses/gpl-3.0.txt>

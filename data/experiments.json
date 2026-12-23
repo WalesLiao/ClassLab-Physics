@@ -1,0 +1,578 @@
+{
+  "schemaVersion": 1,
+  "note": "ClassLab 实验目录（机器可读版）。与 docs/实验可行性清单.md 一一对应；改这里要同步改文档。",
+  "grading": {
+    "A": "2D 天然贴合，必做",
+    "B": "2D 能讲清，需设计技巧",
+    "C": "2D 会失真，不做"
+  },
+  "experiments": [
+    {
+      "id": "K1",
+      "module": "运动学",
+      "name": "自由落体（含打点计时器纸带）",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": true,
+      "order": 5,
+      "views": [
+        "side"
+      ],
+      "model": "kinematics.freeFall",
+      "tools": [
+        "ruler",
+        "timer",
+        "paperTape"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "K2",
+      "module": "运动学",
+      "name": "平抛运动",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": true,
+      "order": 2,
+      "views": [
+        "side"
+      ],
+      "model": "kinematics.projectile",
+      "tools": [
+        "ruler",
+        "trajectory"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "K3",
+      "module": "运动学",
+      "name": "斜抛运动",
+      "grade": "A",
+      "days": 1.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "kinematics.projectile",
+      "tools": [
+        "ruler",
+        "protractor"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "K4",
+      "module": "运动学",
+      "name": "匀变速直线运动（v-t 图）",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "kinematics.uniformAccel",
+      "tools": [
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "K5",
+      "module": "运动学",
+      "name": "运动的合成与分解（小船渡河）",
+      "grade": "B",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "top"
+      ],
+      "model": "kinematics.vectorCompose",
+      "tools": [
+        "vector"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "M1",
+      "module": "力学",
+      "name": "单摆（含周期测量）",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": true,
+      "order": 3,
+      "views": [
+        "side"
+      ],
+      "model": "mech.pendulum",
+      "tools": [
+        "ruler",
+        "timer"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "M2",
+      "module": "力学",
+      "name": "弹簧振子",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "mech.springOscillator",
+      "tools": [
+        "timer",
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "M3",
+      "module": "力学",
+      "name": "牛顿第二定律（小车+打点）",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": true,
+      "order": 7,
+      "views": [
+        "side"
+      ],
+      "model": "mech.newton2",
+      "tools": [
+        "ruler",
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "M4",
+      "module": "力学",
+      "name": "机械能守恒",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "mech.energy",
+      "tools": [
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "M5",
+      "module": "力学",
+      "name": "向心力（圆锥摆/绳系圆周）",
+      "grade": "B",
+      "days": 2.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side",
+        "top"
+      ],
+      "model": "mech.centripetal",
+      "tools": [
+        "ruler",
+        "timer"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "M6",
+      "module": "力学",
+      "name": "动量守恒（碰撞）",
+      "grade": "B",
+      "days": 2.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "top"
+      ],
+      "model": "mech.collision1d",
+      "tools": [
+        "timer",
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "M7",
+      "module": "力学",
+      "name": "力的合成与分解（共点力平衡）",
+      "grade": "B",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "top"
+      ],
+      "model": "mech.forceBalance",
+      "tools": [
+        "vector",
+        "protractor"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "E1",
+      "module": "电学",
+      "name": "串并联电路",
+      "grade": "A",
+      "days": 3.0,
+      "phase2": true,
+      "order": 1,
+      "views": [
+        "schematic"
+      ],
+      "model": "circuit.kirchhoff",
+      "tools": [
+        "meter",
+        "wire"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "E2",
+      "module": "电学",
+      "name": "伏安法测电阻（内外接）",
+      "grade": "A",
+      "days": 2.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "schematic"
+      ],
+      "model": "circuit.kirchhoff",
+      "tools": [
+        "meter",
+        "graph"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "E3",
+      "module": "电学",
+      "name": "闭合电路欧姆定律（测 E、r）",
+      "grade": "A",
+      "days": 2.5,
+      "phase2": true,
+      "order": 6,
+      "views": [
+        "schematic"
+      ],
+      "model": "circuit.kirchhoff",
+      "tools": [
+        "meter",
+        "graph",
+        "fit"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "E4",
+      "module": "电学",
+      "name": "小灯泡伏安特性曲线",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "schematic"
+      ],
+      "model": "circuit.nonlinearLoad",
+      "tools": [
+        "meter",
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "E5",
+      "module": "电学",
+      "name": "电容器充放电",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": true,
+      "order": 10,
+      "views": [
+        "schematic"
+      ],
+      "model": "circuit.rc",
+      "tools": [
+        "meter",
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "E6",
+      "module": "电学",
+      "name": "变压器（原副线圈）",
+      "grade": "A",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "schematic"
+      ],
+      "model": "circuit.transformer",
+      "tools": [
+        "meter"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "E7",
+      "module": "电学",
+      "name": "磁场对电流的作用（安培力）",
+      "grade": "B",
+      "days": 2.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "mech.ampereForce",
+      "tools": [
+        "ruler",
+        "rheostat"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "O1",
+      "module": "光学",
+      "name": "凸透镜成像",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": true,
+      "order": 4,
+      "views": [
+        "side"
+      ],
+      "model": "optics.thinLens",
+      "tools": [
+        "ruler",
+        "rayTracer"
+      ],
+      "implemented": true
+    },
+    {
+      "id": "O2",
+      "module": "光学",
+      "name": "平面镜成像",
+      "grade": "A",
+      "days": 1.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "optics.mirror",
+      "tools": [
+        "ruler",
+        "rayTracer"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "O3",
+      "module": "光学",
+      "name": "测玻璃折射率（插针法）",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": true,
+      "order": 9,
+      "views": [
+        "top"
+      ],
+      "model": "optics.snell",
+      "tools": [
+        "protractor",
+        "pin",
+        "rayTracer"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "O4",
+      "module": "光学",
+      "name": "光的双缝干涉",
+      "grade": "B",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "top",
+        "screen"
+      ],
+      "model": "optics.doubleSlit",
+      "tools": [
+        "ruler"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "O5",
+      "module": "光学",
+      "name": "光的全反射（临界角）",
+      "grade": "B",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "optics.tir",
+      "tools": [
+        "protractor",
+        "rayTracer"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "T1",
+      "module": "热学",
+      "name": "气体状态方程（注射器压缩）",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "side"
+      ],
+      "model": "thermo.idealGas",
+      "tools": [
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "T2",
+      "module": "热学",
+      "name": "分子动理论（布朗运动/扩散）",
+      "grade": "B",
+      "days": 2.0,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "top"
+      ],
+      "model": "thermo.randomWalk",
+      "tools": [],
+      "implemented": false
+    },
+    {
+      "id": "N1",
+      "module": "近代物理",
+      "name": "光电效应",
+      "grade": "A",
+      "days": 2.0,
+      "phase2": true,
+      "order": 8,
+      "views": [
+        "side"
+      ],
+      "model": "modern.photoelectric",
+      "tools": [
+        "meter",
+        "graph"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "N2",
+      "module": "近代物理",
+      "name": "α 粒子散射",
+      "grade": "A",
+      "days": 2.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "top"
+      ],
+      "model": "modern.rutherford",
+      "tools": [],
+      "implemented": false
+    },
+    {
+      "id": "N3",
+      "module": "近代物理",
+      "name": "氢原子能级跃迁",
+      "grade": "B",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "diagram"
+      ],
+      "model": "modern.energyLevels",
+      "tools": [
+        "spectrum"
+      ],
+      "implemented": false
+    },
+    {
+      "id": "N4",
+      "module": "近代物理",
+      "name": "天然放射性与半衰期",
+      "grade": "B",
+      "days": 1.5,
+      "phase2": false,
+      "order": null,
+      "views": [
+        "diagram"
+      ],
+      "model": "modern.decay",
+      "tools": [
+        "graph"
+      ],
+      "implemented": false
+    }
+  ],
+  "excluded": [
+    {
+      "name": "三维受力分析（空间力系）",
+      "reason": "必须 3D，2D 画出来学生必错"
+    },
+    {
+      "name": "立体光路（棱镜色散三维展开）",
+      "reason": "同上"
+    },
+    {
+      "name": "磁场三维分布（螺线管内部）",
+      "reason": "2D 剖面只画一个截面，会误导"
+    },
+    {
+      "name": "分子/晶体三维结构",
+      "reason": "同上"
+    },
+    {
+      "name": "流体与湍流",
+      "reason": "数值不稳定，视觉上也不像"
+    }
+  ],
+  "milestones": {
+    "M0": {
+      "status": "done",
+      "scope": "引擎底座：场景格式、MNA 求解器、Canvas2D 渲染、高 DPI、离线"
+    },
+    "M1": {
+      "status": "done",
+      "scope": "撤销/重做、运动学 RK4、图表面板、数据记录、暂停复位"
+    },
+    "M2": {
+      "status": "in-progress",
+      "scope": "E3 U-I 拟合、教材装置、单摆+秒表已完成"
+    }
+  }
+}

@@ -1,0 +1,92 @@
+ClassLab·Physics 物理实验室
+Copyright (C) 2026 WalesLiao
+Project: https://github.com/WalesLiao/ClassLab-Physics
+
+================================================================================
+一、本软件的开源许可证
+================================================================================
+
+ClassLab·Physics 物理实验室的源代码及附带文档以 GNU General Public License
+version 3（GPL-3.0）发布。
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+许可证官方文本：
+  https://www.gnu.org/licenses/gpl-3.0.html
+  https://www.gnu.org/licenses/gpl-3.0.txt
+
+在遵守 GPL-3.0 的条件下，您可以使用、复制、研究、修改和再分发本软件。
+分发本软件或其修改版本时，请保留版权与许可声明、提供对应源代码，并以相同
+许可证分发。软件内附带的 LICENSE 文件为 GPL-3.0 的标准英文全文。
+
+================================================================================
+二、致谢：使用或参考的开源软件与开放标准
+================================================================================
+
+ClassLab·Physics 物理实验室感谢以下项目、社区和标准。各第三方组件的版权归
+其各自作者所有，并遵守各自许可证；下列许可证名称不改变本软件整体的 GPL-3.0。
+
+1. Chromium
+   用途：浏览器渲染引擎与 Web 平台实现；Microsoft Edge 基于 Chromium 构建。
+   许可证：BSD-3-Clause
+   仓库：https://github.com/chromium/chromium
+
+2. Microsoft Edge WebView2 Runtime
+   用途：Windows 上 WebView2 原生窗口的内嵌网页运行环境（Microsoft 专有组件，不是开源软件）。
+   许可证：Microsoft 软件许可；其底层 Chromium 部分按 BSD-3-Clause 授权。
+   文档：https://learn.microsoft.com/microsoft-edge/webview2/
+
+3. Microsoft.Web.WebView2 SDK（Core / WinForms / WebView2Loader DLL）
+   用途：exe 内嵌窗口宿主（WebView2 托管/原生程序集）；随发布包分发。
+   许可证：BSD-3-Clause（Microsoft WebView2 SDK LICENSE）
+   包信息：https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
+   随包许可证文件：licenses/LICENSE-WebView2.txt、licenses/NOTICE-WebView2.txt
+   该 SDK 的 NOTICE 列出的第三方开源组件（未以独立 DLL 形式分发）：
+     - Antlr3.Runtime 3.5.2-rc1 — BSD-3-Clause — https://github.com/antlr/antlr3
+     - StringTemplate4 4.0.9-rc1 — BSD-3-Clause — https://github.com/antlr/stringtemplate4
+
+4. .NET Framework 4.x / C# 编译器（csc.exe）/ Windows Forms / System.Drawing
+   用途：打包期编译与运行 ClassLab-Physics.exe 原生窗口宿主，并显示启动错误消息。
+   许可证：Microsoft .NET Framework 许可；参考源采用 MIT。
+   参考源：https://github.com/microsoft/referencesource
+
+5. Windows PowerShell
+   用途：打包脚本使用 Compress-Archive 生成 zip；start.bat 用于拖入路径编码。
+   许可证：MIT
+   仓库：https://github.com/PowerShell/PowerShell
+
+6. Node.js
+   用途：仅在开发期用于单元测试与自动化验收，不随软件分发。
+   许可证：MIT
+   仓库：https://github.com/nodejs/node
+
+7. Python
+   用途：仅在开发期用于静态检查、测试与构建脚本，不随软件分发。
+   许可证：PSF-2.0
+   仓库：https://github.com/python/cpython
+
+8. Pillow (PIL Fork)
+   用途：仅在开发期用于图像检查、图标转换与文档截图，不随软件分发。
+   许可证：HPND（Historical Permission Notice and Disclaimer）
+   仓库：https://github.com/python-pillow/Pillow
+
+9. 开放 Web 标准
+   本软件参考了 WHATWG HTML Standard、W3C DOM、Canvas 2D 等开放标准，以及
+   MDN Web Docs 的公开技术文档。标准与文档的版权归相应组织及作者所有。
+   - https://html.spec.whatwg.org/
+   - https://developer.mozilla.org/
+
+10. GNU General Public License v3.0
+   本软件的软件许可证文本以 GNU 官方发布为准。
+   - https://www.gnu.org/licenses/gpl-3.0.html
+
+说明：本软件全部物理求解、仿真与 Canvas 绘制代码均由本项目自行实现，
+      未在发布包中捆绑任何第三方运行库。

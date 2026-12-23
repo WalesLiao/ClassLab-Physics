@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' file: https://raw.githubusercontent.com; font-src 'self'">
+<title>ClassLab·Physics 物理实验室</title>
+<meta name="application-name" content="ClassLab·Physics 物理实验室">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/logo-16.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/logo-32.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/logo-48.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/logo-64.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="96x96" href="assets/logo-96.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="128x128" href="assets/logo-128.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/logo-192.png?v=1.0.0-hd2">
+<link rel="icon" type="image/png" sizes="256x256" href="assets/logo-256.png?v=1.0.0-hd2">
+<link rel="icon" type="image/x-icon" sizes="any" href="assets/logo.ico?v=1.0.0-hd2">
+<link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=1.0.0-hd2">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/logo-180.png?v=1.0.0-hd2">
+<link rel="manifest" href="assets/app.webmanifest?v=1.0.0-hd2">
+<link rel="stylesheet" href="src/css/app.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ 顶部菜单栏（PS 式） ============ -->
+  <header id="menubar">
+    <div class="menubrand">
+      <img class="mlogo" src="assets/logo.ico?v=1.0.0-hd2" alt="">
+      <span class="mname">ClassLab</span>
+    </div>
+
+    <nav class="menus">
+      <div class="menu" data-menu="file">
+        <button class="menubtn">文件</button>
+        <div class="dropdown">
+          <button data-cmd="new"><span>新建</span><kbd>Ctrl+N</kbd></button>
+          <button data-cmd="open"><span>打开…</span><kbd>Ctrl+O</kbd></button>
+          <hr>
+          <button data-cmd="save"><span>保存</span><kbd>Ctrl+S</kbd></button>
+          <button data-cmd="saveas"><span>另存为…</span><kbd>Ctrl+Shift+S</kbd></button>
+          <hr>
+          <button data-cmd="exportcsv"><span>导出数据 CSV</span></button>
+          <button data-cmd="exportimg"><span>导出画面 PNG</span></button>
+        </div>
+      </div>
+
+      <div class="menu" data-menu="edit">
+        <button class="menubtn">编辑</button>
+        <div class="dropdown">
+          <button data-cmd="undo"><span>撤销</span><kbd>Ctrl+Z</kbd></button>
+          <button data-cmd="redo"><span>重做</span><kbd>Ctrl+Y</kbd></button>
+          <hr>
+          <button data-cmd="copy"><span>复制</span><kbd>Ctrl+C</kbd></button>
+          <button data-cmd="paste"><span>粘贴</span><kbd>Ctrl+V</kbd></button>
+          <button data-cmd="delete"><span>删除</span><kbd>Del</kbd></button>
+          <hr>
+          <button data-cmd="selectall"><span>全选</span><kbd>Ctrl+A</kbd></button>
+          <button data-cmd="lock"><span>固定 / 解除固定</span><kbd>L</kbd></button>
+          <hr>
+          <button data-cmd="bringfront"><span>置于顶层</span><kbd>]</kbd></button>
+          <button data-cmd="sendback"><span>置于底层</span><kbd>[</kbd></button>
+          <button data-cmd="bringforward"><span>向前一层</span></button>
+          <button data-cmd="sendbackward"><span>向后一层</span></button>
+        </div>
+      </div>
+
+      <div class="menu" data-menu="view">
+        <button class="menubtn">视图</button>
+        <div class="dropdown">
+          <button data-cmd="fit"><span>适应窗口</span><kbd>Ctrl+0</kbd></button>
+          <button data-cmd="zoomin"><span>放大画布</span><kbd>Ctrl+=</kbd></button>
+          <button data-cmd="zoomout"><span>缩小画布</span><kbd>Ctrl+-</kbd></button>
+          <button data-cmd="grid"><span>网格</span><span class="chk" id="mk-grid">✓</span></button>
+          <button data-cmd="terminals"><span>端子</span><span class="chk" id="mk-term">✓</span></button>
+          <button data-cmd="hud"><span>性能信息</span><span class="chk" id="mk-hud">✓</span></button>
+          <hr>
+          <button data-cmd="fullscreen"><span>全屏</span><kbd>F11</kbd></button>
+        </div>
+      </div>
+
+      <div class="menu" data-menu="insert">
+        <button class="menubtn">插入</button>
+        <div class="dropdown" id="insert-menu">
+          <!-- 由 app.js 填充：按分组列出所有元件 -->
+        </div>
+      </div>
+
+      <div class="menu" data-menu="exp">
+        <button class="menubtn">实验</button>
+        <div class="dropdown" id="exp-menu">
+          <!-- 由 app.js 填充：内置实验 -->
+        </div>
+      </div>
+
+      <div class="menu" data-menu="settings">
+        <button class="menubtn">设置</button>
+        <div class="dropdown">
+          <button data-cmd="tutorial"><span>教程</span></button>
+          <button data-cmd="preferences"><span>首选项</span></button>
+          <button data-cmd="about"><span>关于 ClassLab·Physics</span></button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- 演示控件：居中放置（老师 2026-12-17） -->
+    <div class="playback-center">
+      <button id="btn-play" class="chip" title="暂停 / 继续 (空格)">⏸ 暂停</button>
+      <button id="btn-reset" class="chip" title="复位仿真">⟲ 复位</button>
+      <label class="speed-label" title="演示倍速">倍速
+        <select id="speed-select" class="speed-select">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+      </label>
+      <!-- 缩放控件：置于演示控件右侧（老师 2026-12-19） -->
+      <span class="sepv"></span>
+      <button id="btn-zoom-out" class="chip" title="缩小画布 (Ctrl+-)">−</button>
+      <span id="zoom-top" class="zoom-top" title="当前缩放">100%</span>
+      <button id="btn-zoom-in" class="chip" title="放大画布 (Ctrl+=)">＋</button>
+    </div>
+
+    <div class="menuright">
+      <span id="mode-label" class="modechip">选择</span>
+    </div>
+  </header>
+
+  <!-- ============ 主体三栏 ============ -->
+  <div id="body">
+
+    <!-- 左侧竖工具栏 -->
+    <aside id="toolbar">
+      <button class="tool active" data-tool="select" title="移动/选择 (V)">
+        <svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg>
+        <span>选择</span>
+      </button>
+      <button class="tool" data-tool="pan" title="漫游 / 平移画布 (H，或按住空格拖动)">
+        <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>
+        <span>漫游</span>
+      </button>
+      <div class="toolsep"></div>
+      <button class="tool" id="tool-wire" title="连线 (W)">
+        <svg viewBox="0 0 24 24"><path d="M4 12h6a2 2 0 012 2v0a2 2 0 002 2h6"/><circle cx="4" cy="12" r="2"/><circle cx="20" cy="16" r="2"/></svg>
+        <span>连线</span>
+      </button>
+      <div class="toolsep"></div>
+      <!-- 元件调色板（竖排分组） -->
+      <div id="palette" class="vpalette"></div>
+    </aside>
+
+    <!-- 画布 -->
+    <main id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="tipline" class="tipline">
+        拖元件移动 · 点端子拉线 · 空格拖动漫游 · Ctrl+滚轮平移 · R 旋转
+      </div>
+    </main>
+
+    <!-- 右侧面板 -->
+    <aside id="inspector">
+      <section class="pgroup">
+        <h3>属性</h3>
+        <div id="inspect-empty" class="empty">未选中元件（选中后可改参数）</div>
+        <div id="inspect-body" hidden></div>
+      </section>
+
+      <section class="pgroup">
+        <h3>读数</h3>
+        <div id="readings" class="readings"></div>
+      </section>
+
+      <section class="pgroup" id="stopwatch-group">
+        <h3>秒表 / 周期</h3>
+        <div id="stopwatch" class="stopwatch"></div>
+      </section>
+
+      <section class="pgroup">
+        <h3>数据记录</h3>
+        <div class="recordbar">
+          <button id="btn-record" class="mini">记录</button>
+          <button id="btn-sample-ui" class="mini">采样</button>
+          <button id="btn-clear-records" class="mini ghost">清空</button>
+          <button id="btn-export-records" class="mini ghost">CSV</button>
+        </div>
+        <div id="fit-result" class="fit-result"></div>
+        <div id="records" class="records"></div>
+      </section>
+
+      <section class="pgroup">
+        <h3>诊断</h3>
+        <div id="diag" class="diag"></div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ============ 底部状态栏 ============ -->
+  <footer id="statusbar">
+    <span id="sb-tool">选择工具</span>
+    <span class="sepv"></span>
+    <span id="sb-coord">x: —  y: —</span>
+    <span class="sepv"></span>
+    <span id="sb-zoom">缩放 100%</span>
+    <span class="flexgrow"></span>
+    <span id="sb-elements">0 元件</span>
+    <span class="sepv"></span>
+    <span id="sb-fps">— fps</span>
+  </footer>
+
+  <input type="file" id="file-input" accept=".clab,.zip" hidden>
+
+  <!-- 玻璃砖自定义多边形绘制：类似弹窗的遮罩（老师 2026-12-19 晚） -->
+  <div id="poly-mask" class="poly-mask" hidden></div>
+  <div id="poly-bar" class="poly-bar" role="dialog" aria-modal="true" aria-label="绘制自定义多边形玻璃砖" hidden>
+    <div class="poly-bar-info">
+      <div class="poly-bar-title">绘制自定义多边形玻璃砖</div>
+      <div class="poly-bar-sub"><span id="poly-count">已添加 0 个顶点</span> · 点击画布依次加顶点（至少 3 个），点右侧按钮结束</div>
+    </div>
+    <button id="poly-finish" class="poly-btn poly-finish" type="button">完成绘制</button>
+    <button id="poly-cancel" class="poly-btn poly-cancel" type="button">取消 (Esc)</button>
+  </div>
+
+  <!-- 关于 ClassLab·Physics：与教程一致的目录式（左侧目录，右侧内容） -->
+  <div id="about-modal" class="modal-backdrop" hidden>
+    <div class="modal-box about-box" role="dialog" aria-modal="true" aria-label="关于 ClassLab·Physics">
+      <div class="modal-title about-modal-title">
+        <img class="about-title-logo" src="assets/logo.ico?v=1.0.0-hd2" alt="">
+        <span>关于 ClassLab·Physics</span>
+      </div>
+      <div class="about-layout">
+        <div class="about-side" id="about-nav"></div>
+        <div class="about-main" id="about-page"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-close modal-cancel" id="about-prev" type="button">上一页</button>
+        <button class="modal-close modal-cancel" id="about-next" type="button">下一页</button>
+        <button class="modal-close" id="about-close" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 首选项：系统默认 + 每一个元件的默认性质（老师 2026-12-20） -->
+  <div id="prefs-modal" class="modal-backdrop" hidden>
+    <div class="modal-box prefs-box" role="dialog" aria-modal="true" aria-label="首选项">
+      <div class="modal-title">首选项</div>
+      <div class="prefs-layout">
+        <div class="prefs-side">
+          <div class="prefs-side-title">系统</div>
+          <button class="prefs-tab active" data-prefs="__system" type="button">系统默认性质</button>
+          <div class="prefs-side-title">功能</div>
+          <button class="prefs-tab" data-prefs="__shortcuts" type="button">快捷键</button>
+          <div class="prefs-side-title">元件默认性质</div>
+          <div class="prefs-types" id="prefs-types"></div>
+        </div>
+        <div class="prefs-main">
+          <div class="prefs-heading" id="prefs-heading"></div>
+          <div class="prefs-form" id="prefs-form"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-close modal-cancel" id="prefs-reset-all" type="button">全部恢复默认</button>
+        <button class="modal-close modal-cancel" id="prefs-cancel" type="button">取消</button>
+        <button class="modal-close" id="prefs-save" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 教程：功能 + 每个元件独立介绍页（图文并茂，老师 2026-12-20） -->
+  <div id="tutorial-modal" class="modal-backdrop" hidden>
+    <div class="modal-box tutorial-box" role="dialog" aria-modal="true" aria-label="教程">
+      <div class="modal-title">教程</div>
+      <div class="tutorial-layout">
+        <div class="tutorial-side" id="tutorial-nav"></div>
+        <div class="tutorial-main" id="tutorial-page"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-close modal-cancel" id="tutorial-prev" type="button">上一页</button>
+        <button class="modal-close modal-cancel" id="tutorial-next" type="button">下一页</button>
+        <button class="modal-close" id="tutorial-close" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 应用内保存弹窗（老师 2026-12-20：不用浏览器原生保存框，避免"警告"标题和 .com/.exe/.bin 选项） -->
+  <div id="save-modal" class="modal-backdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-label="保存实验">
+      <div class="modal-title">保存实验</div>
+      <div class="save-field">
+        <label for="save-name">文件名</label>
+        <input id="save-name" type="text" spellcheck="false" autocomplete="off" />
+        <span class="save-ext">.clab</span>
+      </div>
+      <div class="modal-hint">保存为 ClassLab 实验源文件（.clab）</div>
+      <div class="modal-actions">
+        <button class="modal-close modal-cancel" id="save-cancel" type="button">取消</button>
+        <button class="modal-close" id="save-ok" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 拖入 .clab 文件时的全屏提示（老师 2026-12-21） -->
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-card">
+      <div class="drop-title">松开以打开实验文件</div>
+      <div class="drop-sub">支持 ClassLab 实验源文件（.clab）</div>
+    </div>
+  </div>
+
+  <!-- 应用内弹窗（老师 2026-12-19：不用浏览器 alert/confirm） -->
+  <div id="info-modal" class="modal-backdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-title" id="info-title">信息</div>
+      <pre class="modal-body" id="info-body"></pre>
+      <div class="modal-actions">
+        <button class="modal-close modal-cancel" id="info-cancel" type="button" hidden>取消</button>
+        <button class="modal-close" id="info-close" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="src/js/app.js"></script>
+</body>
+</html>

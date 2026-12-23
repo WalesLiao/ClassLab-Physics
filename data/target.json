@@ -1,0 +1,359 @@
+{
+  "schemaVersion": 2,
+  "note": "按老师 2026-12-13 手写稿整理的正式目标清单。这是验收唯一依据。旧版（人教版 30 实验）保留在 docs/实验可行性清单.md 作为可行性参考。",
+  "source": "docs/目标清单.md",
+  "milestones": {
+    "M0": {
+      "status": "done",
+      "scope": "引擎底座：场景格式、MNA 求解器、Canvas2D 渲染、高 DPI、离线"
+    },
+    "M1": {
+      "status": "done",
+      "scope": "撤销/重做、运动学 RK4、图表面板、数据记录、暂停复位"
+    },
+    "M2": {
+      "status": "done-partial",
+      "scope": "已交付 7 个实验（E1/E2/E3/O1/K2/M1/K1）+ 单摆秒表 + U-I 拟合"
+    },
+    "M3": {
+      "status": "not-started",
+      "scope": "编辑器增强：缩放、物理量控件、演示控件"
+    },
+    "M4": {
+      "status": "not-started",
+      "scope": "崩溃恢复、大屏实测、教师试用、文档"
+    }
+  },
+  "priorities": {
+    "P0": "现有引擎直接能做：交流电/电阻率/读数训练/简单元件",
+    "P1": "需扩展现有求解器：折射、轨道、圆周运动、变压器、磁场",
+    "P2": "需内核重构：约束系统（绳杆弹簧）、电场、电感"
+  },
+  "experiments": [
+    {
+      "id": "L3",
+      "module": "力学(运动学)",
+      "name": "探究平抛运动特点",
+      "priority": "P0",
+      "implemented": true,
+      "preset": "projectile",
+      "needs": ""
+    },
+    {
+      "id": "L6",
+      "module": "力学(运动学)",
+      "name": "验证动量守恒定律",
+      "priority": "P1",
+      "implemented": true,
+      "needs": "碰撞",
+      "preset": "momentum"
+    },
+    {
+      "id": "L8",
+      "module": "力学(运动学)",
+      "name": "探究影响单摆周期因素",
+      "priority": "P0",
+      "implemented": true,
+      "preset": "pendulumFactors",
+      "needs": "多组数据描点（单摆本身已有）"
+    },
+    {
+      "id": "E2",
+      "module": "电学(电磁学)",
+      "name": "测量电源的电动势和内阻",
+      "priority": "P0",
+      "implemented": true,
+      "preset": "emf",
+      "needs": ""
+    },
+    {
+      "id": "E3",
+      "module": "电学(电磁学)",
+      "name": "串、并联电路",
+      "priority": "P0",
+      "implemented": true,
+      "preset": "series",
+      "needs": ""
+    },
+    {
+      "id": "E4",
+      "module": "电学(电磁学)",
+      "name": "观察电容器的充、放电现象",
+      "priority": "P0",
+      "implemented": true,
+      "needs": "RC 已有，只差图表",
+      "preset": "rcCharge"
+    },
+    {
+      "id": "E14",
+      "module": "电学(电磁学)",
+      "name": "探究路端电压随外电阻变化规律",
+      "priority": "P0",
+      "implemented": true,
+      "needs": "E2 近亲，改图表即可",
+      "preset": "terminalVoltage"
+    },
+    {
+      "id": "L2",
+      "name": "探究加速度与力、质量的关系",
+      "priority": "P1",
+      "implemented": true,
+      "preset": "newtonSecond",
+      "module": "力学(动力学)",
+      "needs": ""
+    },
+    {
+      "id": "O1",
+      "module": "光学",
+      "name": "测量玻璃砖的折射率",
+      "priority": "P1",
+      "implemented": true,
+      "preset": "glassRefraction",
+      "needs": ""
+    },
+    {
+      "id": "O2",
+      "module": "光学",
+      "name": "用双缝干涉测光的波长",
+      "priority": "P1",
+      "implemented": true,
+      "preset": "doubleSlit",
+      "needs": ""
+    }
+  ],
+  "extraExperiments": [
+    {
+      "id": "X2",
+      "name": "自由落体（打点计时器）",
+      "preset": "freefall",
+      "implemented": true,
+      "note": "不在老师清单内（老师的力学第 3 条是平抛），但是打点计时器的标准载体，保留为附加实验"
+    }
+  ],
+  "elements": {
+    "electrical": [
+      {
+        "id": "switch",
+        "name": "开关",
+        "implemented": true
+      },
+      {
+        "id": "wire",
+        "name": "导线",
+        "implemented": true
+      },
+      {
+        "id": "lamp",
+        "name": "灯泡",
+        "implemented": true
+      },
+      {
+        "id": "resistor",
+        "name": "定值电阻",
+        "implemented": true
+      },
+      {
+        "id": "rheostat",
+        "name": "滑动变阻器",
+        "implemented": true
+      },
+      {
+        "id": "resistanceBox",
+        "name": "电阻箱",
+        "implemented": true,
+        "priority": "P0",
+        "note": "E14 专用（按老师要求不进元件库）"
+      },
+      {
+        "id": "ammeter",
+        "name": "电流表",
+        "implemented": true
+      },
+      {
+        "id": "voltmeter",
+        "name": "电压表",
+        "implemented": true
+      },
+      {
+        "id": "capacitor",
+        "name": "电容器",
+        "implemented": true
+      },
+      {
+        "id": "led",
+        "name": "发光二极管",
+        "implemented": true,
+        "priority": "P0"
+      },
+      {
+        "id": "dcSource",
+        "name": "电源",
+        "implemented": true
+      }
+    ],
+    "mechanical": [
+      {
+        "id": "smoothTrack",
+        "name": "平滑轨",
+        "implemented": true,
+        "priority": "P1",
+        "lockable": true
+      },
+      {
+        "id": "circularTrack",
+        "name": "圆形滑轨（带参数）",
+        "implemented": true,
+        "priority": "P1",
+        "note": "一个元件带 radius/arcStart/arcEnd，不是四个",
+        "lockable": true
+      },
+      {
+        "id": "rope",
+        "name": "轻绳",
+        "implemented": true,
+        "priority": "P2",
+        "lockable": true
+      },
+      {
+        "id": "rod",
+        "name": "轻杆",
+        "implemented": true,
+        "priority": "P2",
+        "lockable": true
+      },
+      {
+        "id": "spring",
+        "name": "弹簧",
+        "implemented": true,
+        "priority": "P2",
+        "lockable": true
+      },
+      {
+        "id": "conveyor",
+        "name": "传送带",
+        "implemented": true,
+        "priority": "P1",
+        "note": "老师 2026-12-14 明确：弹簧测力计换成传送带",
+        "lockable": true
+      },
+      {
+        "id": "ball",
+        "name": "小球/物块",
+        "implemented": true,
+        "lockable": true
+      },
+      {
+        "id": "ground",
+        "name": "地面",
+        "implemented": true,
+        "note": "老师要求力学组件加地面，已有",
+        "lockable": true
+      },
+      {
+        "id": "incline",
+        "name": "斜面",
+        "implemented": true,
+        "priority": "P1"
+      },
+      {
+        "id": "pulley",
+        "name": "滑轮",
+        "implemented": true,
+        "priority": "P1"
+      }
+    ],
+    "editor": [
+      {
+        "id": "select",
+        "name": "移动/选择（针对元件）",
+        "implemented": true,
+        "priority": "P0",
+        "note": "已有基础拖选，需加框选"
+      },
+      {
+        "id": "scale",
+        "name": "缩放",
+        "implemented": true,
+        "priority": "P1",
+        "note": "元件大小可调"
+      },
+      {
+        "id": "property",
+        "name": "效果控件（元件性质）",
+        "implemented": true,
+        "priority": "P0",
+        "note": "属性面板：电阻/半径/初速度"
+      },
+      {
+        "id": "playback",
+        "name": "演示控件",
+        "implemented": true,
+        "priority": "P0",
+        "note": "缺步进、慢放"
+      },
+      {
+        "id": "graph",
+        "name": "图像控件",
+        "implemented": true,
+        "priority": "P0"
+      },
+      {
+        "id": "pan",
+        "name": "漫游（移动画布）",
+        "implemented": true,
+        "priority": "P0",
+        "note": "老师 2026-12-14 新增"
+      },
+      {
+        "id": "menubar",
+        "name": "文件/编辑菜单",
+        "implemented": true,
+        "priority": "P0",
+        "note": "老师 2026-12-14 新增"
+      }
+    ],
+    "optical": [
+      {
+        "id": "laser",
+        "name": "激光光源",
+        "implemented": true,
+        "priority": "P1"
+      },
+      {
+        "id": "glassBlock",
+        "name": "玻璃砖",
+        "implemented": true,
+        "priority": "P1"
+      },
+      {
+        "id": "doubleSlit",
+        "name": "双缝",
+        "implemented": true,
+        "priority": "P1"
+      },
+      {
+        "id": "opticalScreen",
+        "name": "光屏",
+        "implemented": true,
+        "priority": "P1"
+      }
+    ]
+  },
+  "totals": {
+    "experiments": 10,
+    "elements": 32,
+    "experimentsImplemented": 10,
+    "extraImplemented": 1,
+    "totalPresets": 8,
+    "elementsImplemented": 32
+  },
+  "ui": {
+    "style": "photoshop-like",
+    "menuBar": true,
+    "toolBar": "left-vertical",
+    "panels": "right",
+    "statusBar": true,
+    "layerPanel": false,
+    "note": "老师 2026-12-14：参考 PS 布局，但不做图层"
+  }
+}

@@ -1,0 +1,929 @@
+/**
+ * 运动学求解层（定步长 RK4）
+ *
+ * 与 circuit.js 平行的第二套物理：电路走 MNA，力学走数值积分。
+ * 两者对外返回同一种形状，由 sim.js 统一派发。
+ *
+ * 坐标系约定（重要，和 canvas 一致）：
+ *   x 向右为正，y **向下**为正。
+ *   所以"重力"是 +g，物体自由落体时 y 增大。
+ *   抛物线的"最高点"是 y 最小处。所有渲染/读数都按这个来，不要再翻一次。
+ *
+ * 支持的力：
+ *   - 重力（恒定）
+ *   - 线性阻力 F = −k·v（`drag` 参数，单位 N·s/m）
+ *
+ * 为什么用线性阻力而不是 v²：
+ *   1. 高中教材讲"空气阻力"基本停在定性层面，线性模型已能演示"轨迹不对称"
+ *   2. 线性阻力有解析解，可以拿来当测试基准（见 test/run_tests.mjs）
+ *   3. v² 在低速段几乎没效果，教室里看不出差别
+ *
+ * 数值方案：定步长 RK4 + **定种子**，保证同一操作两次结果完全一致
+ * （老师演示两次结果不同会被当场质疑）。默认子步 1/240 s。
+ */
+
+/** 默认重力加速度（m/s²） */
+export const G = 9.8;
+
+/**
+ * 单个刚体的状态
+ * @typedef {{ x:number, y:number, vx:number, vy:number, t:number, alive:boolean }} BodyState
+ */
+
+/**
+ * 求导：dy/dt = f(t, y)
+ *
+ * 阻力两种模型（老师 2026-12-16 要求"空气阻力系数添加恒力选项"）：
+ *   - linear（默认）：F = −k·v，与速度成正比
+ *   - constant（恒力）：F = −F₀·(v/|v|)，大小恒定、方向与速度相反
+ *
+ * @param {BodyState} s
+ * @param {{ g:number, drag:number, mass:number, dragType?:string }} p
+ */
+function derivative(s, p) {
+  const m = p.mass > 0 ? p.mass : 1;
+  let ax = 0;
+  let ay = p.g;
+
+  if (p.drag > 0) {
+    if (p.dragType === "constant") {
+      // 恒力阻力：大小 = drag（单位 N），方向与速度相反
+      const speed = Math.hypot(s.vx, s.vy);
+      if (speed > 1e-6) {
+        const f = p.drag / m; // 加速度大小
+        ax = -f * (s.vx / speed);
+        ay -= f * (s.vy / speed);
+      }
+      // 速度几乎为 0 时阻力也消失（避免静止时抖动）
+    } else {
+      // 线性阻力 F = −k·v
+      const kOverM = p.drag / m;
+      ax = -kOverM * s.vx;
+      ay -= kOverM * s.vy;
+    }
+  }
+
+  return { x: s.vx, y: s.vy, vx: ax, vy: ay };
+}
+
+/**
+ * 一步 RK4。
+ * @param {BodyState} s
+ * @param {number} dt
+ * @param {{ g:number, drag:number, mass:number }} p
+ * @returns {BodyState} 新状态（不修改入参）
+ */
+export function rk4Step(s, dt, p) {
+  const k1 = derivative(s, p);
+  const s2 = { x: s.x + (dt / 2) * k1.x, y: s.y + (dt / 2) * k1.y, vx: s.vx + (dt / 2) * k1.vx, vy: s.vy + (dt / 2) * k1.vy };
+  const k2 = derivative(s2, p);
+  const s3 = { x: s.x + (dt / 2) * k2.x, y: s.y + (dt / 2) * k2.y, vx: s.vx + (dt / 2) * k2.vx, vy: s.vy + (dt / 2) * k2.vy };
+  const k3 = derivative(s3, p);
+  const s4 = { x: s.x + dt * k3.x, y: s.y + dt * k3.y, vx: s.vx + dt * k3.vx, vy: s.vy + dt * k3.vy };
+  const k4 = derivative(s4, p);
+
+  return {
+    x: s.x + (dt / 6) * (k1.x + 2 * k2.x + 2 * k3.x + k4.x),
+    y: s.y + (dt / 6) * (k1.y + 2 * k2.y + 2 * k3.y + k4.y),
+    vx: s.vx + (dt / 6) * (k1.vx + 2 * k2.vx + 2 * k3.vx + k4.vx),
+    vy: s.vy + (dt / 6) * (k1.vy + 2 * k2.vy + 2 * k3.vy + k4.vy),
+    t: s.t + dt,
+    alive: s.alive !== false,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 解析解（只用于测试与讲解文案，不参与实时求解）
+ * ------------------------------------------------------------------ */
+
+/**
+ * 无阻力抛体：给定初速与角度，返回 t 时刻的位置。
+ * @param {{ v0:number, angleDeg:number, g?:number }} o
+ * @returns {(t:number) => {x:number, y:number, vx:number, vy:number}}
+ */
+export function analyticProjectile(o) {
+  const g = o.g ?? G;
+  const rad = (o.angleDeg * Math.PI) / 180;
+  const vx0 = o.v0 * Math.cos(rad);
+  const vy0 = -o.v0 * Math.sin(rad); // 向上为负 y
+  return (t) => ({
+    x: o.x0 + vx0 * t,
+    y: o.y0 + vy0 * t + 0.5 * g * t * t,
+    vx: vx0,
+    vy: vy0 + g * t,
+  });
+}
+
+/** 无阻力抛体的飞行时间（回到起始高度） */
+export function flightTime(v0, angleDeg, g = G) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return (2 * v0 * Math.sin(rad)) / g;
+}
+
+/** 无阻力抛体的水平射程（回到起始高度） */
+export function rangeOf(v0, angleDeg, g = G) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return (v0 * v0 * Math.sin(2 * rad)) / g;
+}
+
+/** 无阻力抛体的最大高度（相对起点） */
+export function maxHeightOf(v0, angleDeg, g = G) {
+  const rad = (angleDeg * Math.PI) / 180;
+  const vy = v0 * Math.sin(rad);
+  return (vy * vy) / (2 * g);
+}
+
+/* ------------------------------------------------------------------ *
+ * 场景模拟
+ * ------------------------------------------------------------------ */
+
+/**
+ * 从场景里收集运动体与场景参数。
+ * @param {object} scene
+ */
+export function buildWorld(scene) {
+  const warnings = [];
+  const meta = scene.meta || {};
+  const phys = {
+    g: Number.isFinite(meta.g) ? meta.g : G,
+    drag: Number.isFinite(meta.drag) ? meta.drag : 0,
+    dragType: meta.dragType === "constant" ? "constant" : "linear",
+  };
+
+  // 世界尺度：约定 1 m = ppm 像素（默认 60）。
+  // ⚠️ 单位是这个模块最容易错的地方，写清楚：
+  //   场景里所有**几何量**（坐标、半径、地面位置）都是**像素**
+  //   但**物理量**（v0、g）用 SI 单位（m/s、m/s²）
+  //   所以进仿真前必须把 v0 和 g 都乘 ppm 换成像素制，
+  //   否则 v0=5 m/s 只会跑出 5 px/s —— 看起来像"球不动"。
+  const ppm = Number.isFinite(meta.pixelsPerMeter) ? meta.pixelsPerMeter : 60;
+
+  // 地面：优先取名为 ground 的元件，否则用世界底部
+  let groundY = scene.canvas?.height ?? 720;
+  const groundEl = scene.elements.find((e) => e.type === "ground");
+  if (groundEl) groundY = groundEl.y;
+
+  // 传送带：球落在它上面时会被带着走（水平速度跟随皮带）
+  const conveyors = scene.elements
+    .filter((e) => e.type === "conveyor")
+    .map((e) => ({
+      el: e,
+      x0: e.x - (e.props?.length ?? 320) / 2,
+      x1: e.x + (e.props?.length ?? 320) / 2,
+      y: e.y,
+      speed: Number.isFinite(e.props?.speed) ? e.props.speed : 120, // px/s
+    }));
+
+  // 斜面/滑轨：球在斜面上受重力分力下滑（光滑面）。
+  // 老师 2026-12-19：斜面 + 平滑轨合并为「滑轨」track（angle=0 即水平轨）。
+  // 倾角范围 0~360° → 物理上归一到 (-90,90]（同一条直线的上升方向；法向始终朝上）。
+  const normalizeTrackAngle = (deg) => {
+    let a = (((Number(deg) || 0) % 360) + 360) % 360;
+    if (a > 90 && a <= 270) a -= 180;
+    else if (a > 270) a -= 360;
+    return a;
+  };
+  const inclines = scene.elements
+    .filter((e) => e.type === "incline" || e.type === "track")
+    .map((e) => ({
+      el: e,
+      x: e.x,
+      y: e.y,
+      len: e.props?.length ?? 320,
+      angle: (normalizeTrackAngle(e.props?.angle ?? 30) * Math.PI) / 180,
+      friction: e.props?.friction ?? 0,
+    }));
+
+  // 平滑轨：水平轨道（可旋转），球放上去受支持力
+  const smoothTracks = scene.elements
+    .filter((e) => e.type === "smoothTrack")
+    .map((e) => ({
+      el: e,
+      x: e.x,
+      y: e.y,
+      len: e.props?.length ?? 300,
+      rot: ((e.rot || 0) * Math.PI) / 180,
+    }));
+
+  // 圆形滑轨：圆弧约束（radius / arcStart / arcEnd）
+  const circularTracks = scene.elements
+    .filter((e) => e.type === "circularTrack")
+    .map((e) => ({
+      el: e,
+      x: e.x,
+      y: e.y,
+      radius: e.props?.radius ?? 120,
+      arcStart: ((e.props?.arcStart ?? 0) * Math.PI) / 180,
+      arcEnd: ((e.props?.arcEnd ?? 360) * Math.PI) / 180,
+    }));
+
+  // 斜槽（ramp，动量守恒实验的装置）：两段碰撞面
+  //  ① 斜面段：从 (x0,y0) 到 (x1,y1)（右端高）
+  //  ② 末端水平小段：x1 → x1+30，y=y1
+  // 老师 2026-12-18 晚：之前斜槽只有画面没有碰撞，球放在上面会直接掉下去。
+  // 碰撞用"球心到线段的法向距离 = 半径"（支持力），与斜面约束同一套做法。
+  const rampSegments = [];
+  for (const e of scene.elements) {
+    if (e.type !== "ramp") continue;
+    const ang = ((e.props?.angle ?? 30) * Math.PI) / 180;
+    const len = e.props?.length ?? 260;
+    const x0 = e.x - len / 2;
+    const y0 = e.y;
+    const x1 = x0 + len * Math.cos(ang);
+    const y1 = y0 - len * Math.sin(ang);
+    rampSegments.push({
+      cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
+      tx: Math.cos(ang), ty: -Math.sin(ang),
+      nx: -Math.sin(ang), ny: -Math.cos(ang),
+      half: len / 2,
+    });
+    // 末端水平小段（画的时候就是 30px）。略缩 1px，避免把恰好在出口的球"托住"。
+    const ledge = 30;
+    if (ledge > 2) {
+      rampSegments.push({
+        cx: x1 + ledge / 2, cy: y1,
+        tx: 1, ty: 0, nx: 0, ny: -1,
+        half: ledge / 2 - 1,
+      });
+    }
+  }
+
+  // 滑轮系统（牛顿第二定律）：滑轮把两个球耦合（小车在轨道上、砝码竖直下落）
+  // 用 props.linkA / props.linkB 指定两个球的 id。
+  // 老师 2026-12-18：轨道可调动摩擦因数与倾角 →
+  //   ① 场景里有"斜面"（就是轨道）时，以斜面的 angle/friction 为准；
+  //   ② 没有斜面时退回用滑轮自己的 inclination/friction。
+  //   （app.js 在改其中一边的属性时会同步另一边，两边永远一致。）
+  const pulleyTrack = scene.elements.find((e) => e.type === "track" || e.type === "incline");
+  const pulleys = scene.elements
+    .filter((e) => e.type === "pulley")
+    .filter((e) => e.props?.__detached !== true) // 拆除的滑轮连接不参与
+    .map((e) => ({
+      x: e.x,
+      y: e.y,
+      a: e.props?.linkA,
+      b: e.props?.linkB,
+      friction: pulleyTrack ? (pulleyTrack.props?.friction ?? 0) : (e.props?.friction ?? 0),
+      inclination:
+        (normalizeTrackAngle(pulleyTrack ? (pulleyTrack.props?.angle ?? 0) : (e.props?.inclination ?? 0)) *
+          Math.PI) /
+        180,
+    }))
+    .filter((p) => p.a && p.b);
+
+  // 连接约束（轻绳/轻杆）：锚点在本元件位置，连 target 指定的球。
+  // 老师 2026-12-20：只有明确设置了 target 的连接体才参与物理约束——
+  // 没连接时不应产生任何"奇怪效果"（之前的"没指定则连最近球"兼容逻辑会误牵球）。
+  const constraints = scene.elements
+    .filter((e) => e.type === "rope" || e.type === "rod")
+    .filter((e) => e.props?.target) // 没连接（target="") → 不参与物理
+    .map((e) => ({
+      el: e,
+      type: e.type,
+      x: e.x,
+      y: e.y,
+      target: e.props?.target || "",
+      lengthPx: (e.props?.length ?? 1.2) * ppm,
+      k: e.props?.k ?? 20,
+    }));
+
+  const bodies = [];
+  for (const el of scene.elements) {
+    if (el.type !== "ball") continue;
+    const p = el.props || {};
+    const mass = Number.isFinite(p.mass) ? p.mass : 1;
+    const v0 = Number.isFinite(p.v0) ? p.v0 : 0;
+    const angleDeg = Number.isFinite(p.angle) ? p.angle : 0;
+    const rad = (angleDeg * Math.PI) / 180;
+
+    // 初速换算到像素制
+    const v0px = v0 * ppm;
+
+    bodies.push({
+      id: el.id,
+      el,
+      state: {
+        x: el.x,
+        y: el.y,
+        // angle 是"相对水平向上的角度"，屏幕 y 向下所以 vy 取负
+        vx: v0px * Math.cos(rad),
+        vy: -v0px * Math.sin(rad),
+        t: 0,
+        alive: true,
+      },
+      params: { g: phys.g, drag: phys.drag, dragType: phys.dragType, mass },
+      radius: Number.isFinite(p.radius) ? p.radius : 10,
+      restitution: Number.isFinite(p.restitution) ? p.restitution : 0,
+      // 锚定（老师 2026-12-18）：用胶水粘在画布上，不受重力/碰撞/约束影响。
+      // 与 locked（仅禁止拖动）是两个独立功能。
+      anchored: el.locked === true && el.props?.anchored === true,
+      trace: [],
+      landed: false,
+    });
+  }
+
+  if (!bodies.length) warnings.push("场景里没有运动体（ball）");
+
+  return {
+    bodies, groundY, phys, ppm, conveyors, smoothTracks, inclines, circularTracks, pulleys, constraints, warnings,
+    rampSegments,
+    hasCollidable: bodies.some((b) => b.el.props?.collidable === true),
+    // 挂在滑轮上的球：斜面约束只给支持力，切向由滑轮系统统一给（避免重力分力算两遍）
+    pulleyLinked: new Set(pulleys.flatMap((p) => [p.a, p.b])),
+  };
+}
+
+/**
+ * 推进一个时间步（可含多个子步）。
+ *
+ * @param {object} scene
+ * @param {Map<string, object>} runtime 每个 ball 的运行态（state/trace/landed）
+ * @param {number} dt 总时长（秒）
+ * @param {{ substeps?: number }} [opts]
+ * @returns {{ states: Map<string,object>, warnings: string[] }}
+ */
+export function advance(scene, runtime, dt, opts = {}) {
+  const substeps = Math.max(1, Math.round(opts.substeps ?? 4));
+  const h = dt / substeps;
+  const world = buildWorld(scene);
+  const warnings = [...world.warnings];
+
+  // 世界尺度 → 像素尺度：统一从 buildWorld 拿，避免两处各算一遍算出不同值
+  const ppm = world.ppm;
+  const gPx = world.phys.g * ppm;
+
+  for (const b of world.bodies) {
+    let rt = runtime.get(b.id);
+    if (!rt) {
+      rt = { state: { ...b.state }, trace: [], landed: false };
+      runtime.set(b.id, rt);
+    }
+    // 锚定（老师 2026-12-18）：像用胶水粘住——不受重力/碰撞/约束影响，
+    // 位置永远固定在场景给定的初始点。用 locked + props.anchored 两个条件。
+    if (b.anchored) {
+      rt.state.x = b.el.x;
+      rt.state.y = b.el.y;
+      rt.state.vx = 0;
+      rt.state.vy = 0;
+      rt.landed = true;
+      continue;
+    }
+    if (rt.landed && !(world.conveyors && world.conveyors.length)) continue;
+
+    // 像素制下的参数：长度用 px，时间用 s
+    const p = { g: gPx, drag: b.params.drag, mass: b.params.mass };
+
+    for (let k = 0; k < substeps; k++) {
+      // 传送带：球停在皮带上时，水平速度被皮带带走（模拟摩擦带动）。
+      // 必须在重力步进之前处理，否则落地判定会先把 vx 清零。
+      let onConveyor = false;
+      let conveyorTop = null;
+      if (world.conveyors) {
+        for (const cv of world.conveyors) {
+          const halfH = (cv.el.props?.height ?? 14) / 2;
+          const topY = cv.y - halfH; // 皮带**上表面**的 y
+          const withinX = rt.state.x >= cv.x0 - b.radius && rt.state.x <= cv.x1 + b.radius;
+          // 球底贴近皮带上表面（给一点容差，避免高速穿过）
+          const onTop = rt.state.y + b.radius >= topY - 10 && rt.state.y + b.radius <= topY + 14;
+          if (withinX && onTop) {
+            onConveyor = true;
+            conveyorTop = topY;
+            // 一阶趋近皮带速度（瞬间同步会视觉跳变）
+            const rate = Math.min(1, 10 * h);
+            rt.state.vx += (cv.speed - rt.state.vx) * rate;
+            rt.landed = false;
+            break;
+          }
+        }
+      }
+
+      rt.state = rk4Step(rt.state, h, p);
+
+      // 传送带托住：球底不能穿过皮带上表面
+      if (onConveyor && conveyorTop !== null) {
+        const limit = conveyorTop - b.radius;
+        if (rt.state.y > limit) {
+          rt.state.y = limit;
+          if (rt.state.vy > 0) rt.state.vy = 0;
+        }
+      }
+
+      // 落地判定（在皮带上时不算落地，由皮带接管水平运动）
+      const floor = world.groundY - b.radius;
+      if (rt.state.y >= floor) {
+        rt.state.y = floor;
+        // 记录**首次落地点**（教材平抛落点法：OP/OM/ON）
+        // 必须在速度被清零/反弹之前记，因为落点由"落地瞬间的水平速度"决定
+        if (!rt.landing) {
+          rt.landing = { x: rt.state.x, vx: rt.state.vx, t: rt.state.t };
+        }
+        if (onConveyor) {
+          rt.state.vy = 0;
+        } else if (rt.restitution > 0) {
+          rt.state.vy = -rt.state.vy * rt.restitution;
+          // 速度太小就停住，避免无限小幅弹跳
+          if (Math.abs(rt.state.vy) < 20) {
+            rt.state.vy = 0;
+            rt.landed = true;
+          }
+        } else {
+          rt.state.vy = 0;
+          rt.state.vx = 0;
+          rt.landed = true;
+        }
+      }
+
+      // ---- 斜面约束：球压在斜面上时受支持力，只沿斜面下滑 ----
+      for (const inc of world.inclines || []) {
+        // 斜面方向（沿斜面向上=右上），法向（垂直斜面向上=左上）
+        const tx = Math.cos(inc.angle);
+        const ty = -Math.sin(inc.angle); // 屏幕 y 向下：右端高 ⇒ ty<0
+        const nx = -Math.sin(inc.angle); // 法向指向斜面外（上方）
+        const ny = -Math.cos(inc.angle);
+        const dx = rt.state.x - inc.x;
+        const dy = rt.state.y - inc.y;
+        const along = dx * tx + dy * ty; // 沿斜面位置
+        if (Math.abs(along) > inc.len / 2) continue;
+        // 到斜面的有符号距离（沿法向，正=在斜面上方）
+        const signed = dx * nx + dy * ny;
+        if (signed >= -b.radius && signed < b.radius * 2) {
+          // 推回斜面表面上方（球心距斜面 = 半径）
+          const push = b.radius - signed;
+          rt.state.x += nx * push;
+          rt.state.y += ny * push;
+          // 法向速度清零
+          const vn = rt.state.vx * nx + rt.state.vy * ny;
+          rt.state.vx -= vn * nx;
+          rt.state.vy -= vn * ny;
+
+          const linkedToPulley = world.pulleyLinked?.has(b.id);
+          if (linkedToPulley) {
+            // 挂在滑轮上的小球：它的切向加速度由滑轮系统（含重力分力、摩擦）统一算。
+            // 这里只提供法向支持力，并且把 RK4 这一步加进去的重力切向分量抵消掉，
+            // 否则重力会被算两遍（老师 2026-12-18 晚：倾角一改，小车加速不对）。
+            const gTan = gPx * Math.sin(inc.angle);
+            rt.state.vx += gTan * tx * h;
+            rt.state.vy += gTan * ty * h;
+          } else {
+            // ⚠️ RK4 已经施加了重力；法向速度清零后，切向的重力分量 g·sinθ 已经留在
+            // 速度里。这里不能再加一次 gAlong（之前把重力算了两遍 → 沿斜面 a=g 而非
+            // g·sinθ，滑轨加速偏快，老师 2026-12-19 发现的）。
+            // 这里只加摩擦力。
+            const fric = inc.friction;
+            if (fric > 0) {
+              const vt = rt.state.vx * tx + rt.state.vy * ty;
+              const dec = Math.min(Math.abs(vt), fric * gPx * Math.cos(inc.angle) * h);
+              const s = Math.sign(vt);
+              rt.state.vx -= s * dec * tx;
+              rt.state.vy -= s * dec * ty;
+            }
+          }
+          rt.landed = false;
+        }
+      }
+
+      // ---- 斜槽（ramp）碰撞：斜面段 + 末端水平小段（老师 2026-12-18 晚）----
+      // ⚠️ `collidable` 小球（动量守恒的入射球/被碰球）**不**吃斜槽碰撞：
+      // 它们按教材的"理想平抛落点法"建模（碰后反弹也要直接飞出去）。
+      // 否则反弹的球会沿槽面滑回去，落点法就不成立了。
+      if (!b.el.props?.collidable) {
+        for (const seg of world.rampSegments || []) {
+        const dx = rt.state.x - seg.cx;
+        const dy = rt.state.y - seg.cy;
+        const along = dx * seg.tx + dy * seg.ty;
+        if (along < -seg.half || along > seg.half) continue;
+        const signed = dx * seg.nx + dy * seg.ny;
+        if (signed >= -b.radius && signed < b.radius * 2) {
+          const push = b.radius - signed;
+          rt.state.x += seg.nx * push;
+          rt.state.y += seg.ny * push;
+          const vn = rt.state.vx * seg.nx + rt.state.vy * seg.ny;
+          rt.state.vx -= vn * seg.nx;
+          rt.state.vy -= vn * seg.ny;
+          // 沿斜面（或水平）的重力分力；水平小段 sinθ=0 → 不加速
+          const gAlong = gPx * -seg.ty;
+          rt.state.vx += gAlong * -seg.tx * h;
+          rt.state.vy += gAlong * -seg.ty * h;
+          rt.landed = false;
+        }
+        }
+      }
+
+      // ---- 平滑轨约束：球压在轨道上时，法向速度清零（沿轨道滑动）----
+      for (const tr of world.smoothTracks || []) {
+        // 轨道在本地坐标 x 方向，旋转 rot 后法向是 (-sin, cos)
+        const nx = -Math.sin(tr.rot);
+        const ny = Math.cos(tr.rot);
+        const dx = rt.state.x - tr.x;
+        const dy = rt.state.y - tr.y;
+        const signed = dx * nx + dy * ny; // 有符号距离（正=法向一侧，rot=0 时向下）
+        // 只在球位于轨道范围内
+        const tx = Math.cos(tr.rot);
+        const ty = Math.sin(tr.rot);
+        const along = dx * tx + dy * ty;
+        if (Math.abs(along) > tr.len / 2) continue;
+        // 球在轨道**上方**一侧（signed 为负），接触时球心 signed = −半径。
+        // 球心进入 (−半径, +半径) 区间 → 穿透，推回 signed = −半径。
+        if (signed >= -b.radius && signed < b.radius) {
+          const vn = rt.state.vx * nx + rt.state.vy * ny;
+          const push = -b.radius - signed; // ≤0：沿 −法向推回轨道上方
+          rt.state.x += nx * push;
+          rt.state.y += ny * push;
+          rt.state.vx -= vn * nx;
+          rt.state.vy -= vn * ny;
+          // 摩擦（沿轨道方向减速）
+          const fric = tr.el.props?.friction ?? 0;
+          if (fric > 0) {
+            const vt = rt.state.vx * tx + rt.state.vy * ty;
+            const dec = Math.min(Math.abs(vt), fric * gPx * h);
+            const s = Math.sign(vt);
+            rt.state.vx -= s * dec * tx;
+            rt.state.vy -= s * dec * ty;
+          }
+          rt.landed = false;
+        }
+      }
+
+      // ---- 圆形滑轨约束：球被约束在圆弧上（内/外侧法向约束）----
+      for (const tr of world.circularTracks || []) {
+        const dx = rt.state.x - tr.x;
+        const dy = rt.state.y - tr.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        // 球是否在圆弧角度范围内（归一化到 [0, 2π)）
+        let ang = Math.atan2(dy, dx);
+        if (ang < 0) ang += Math.PI * 2;
+        let a0 = tr.arcStart;
+        let a1 = tr.arcEnd;
+        while (a0 < 0) a0 += Math.PI * 2;
+        while (a1 < 0) a1 += Math.PI * 2;
+        if (a1 < a0) {
+          // 跨 0° 的弧（如 300°→60°）
+          const inArc = ang >= a0 || ang <= a1;
+          if (!inArc) continue;
+        } else if (ang < a0 || ang > a1) {
+          continue;
+        }
+        // 球在圆弧内侧（dist < radius）或外侧（dist > radius）附近才受约束
+        const inner = tr.radius - b.radius;
+        // 优先约束在轨道**内侧**（球心到圆心距离 ≤ radius−半径）
+        if (dist <= tr.radius + b.radius && dist >= tr.radius - b.radius * 2) {
+          const target = inner;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const vn = rt.state.vx * ux + rt.state.vy * uy;
+          rt.state.x = tr.x + ux * target;
+          rt.state.y = tr.y + uy * target;
+          rt.state.vx -= vn * ux;
+          rt.state.vy -= vn * uy;
+          rt.landed = false;
+        }
+      }
+
+      // ---- 连接约束：轻绳（不可伸长、可松弛）、轻杆（刚性）----
+      for (const c of world.constraints || []) {
+        // 老师 2026-12-18：target 指定连接哪个球/结点；
+        // 未指定则连到本元件位置（旧行为，兼容旧场景）。
+        // 若 target 指向别的球，本球不受这根约束。
+        if (c.target && c.target !== b.id) continue;
+        const dx = rt.state.x - c.x;
+        const dy = rt.state.y - c.y;
+        const dist = Math.hypot(dx, dy) || 1e-6;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const vn = rt.state.vx * ux + rt.state.vy * uy; // 径向速度
+
+        if (c.type === "rope") {
+          // 轻绳：可松弛、不可伸长（dist ≤ 原长）——超过原长才拉回，距离小于原长时松弛不受力。
+          if (dist > c.lengthPx) {
+            rt.state.x = c.x + ux * c.lengthPx;
+            rt.state.y = c.y + uy * c.lengthPx;
+            if (vn > 0) {
+              rt.state.vx -= vn * ux;
+              rt.state.vy -= vn * uy;
+            }
+          }
+        } else if (c.type === "rod") {
+          // 杆：刚性，长度不变（拉压都约束）
+          rt.state.x = c.x + ux * c.lengthPx;
+          rt.state.y = c.y + uy * c.lengthPx;
+          if (vn !== 0) {
+            rt.state.vx -= vn * ux;
+            rt.state.vy -= vn * uy;
+          }
+        }
+      }
+
+      // 球间碰撞放在**子步内**（老师 2026-12-18：高速穿模）。
+      // 每个球推进完这一子步后检查一次碰撞，越早处理越不会穿透。
+      if (world.hasCollidable) resolveBallCollisions(world, runtime);
+    }
+
+    // 记录轨迹。
+    // ⚠️ 必须连**速度**一起存：vx-t / vy-t 图直接读 trace 里的 vx/vy，
+    // 只存位置的话那两张图会永远是空的（而且不会报错，最难发现）。
+    // 老师 2026-12-18：开头不能"抽搐"——碰撞分离会把球回推一点点，
+    // 这里若把回推后的位置记进 trace，x-t 图开头就会出现一小段倒退。
+    // 所以：只记录**时间确实前进了**的点，且同一时刻只留最后一个。
+    const last = rt.trace[rt.trace.length - 1];
+    if (!last || rt.state.t > last.t + 1e-9) {
+      rt.trace.push({
+        x: rt.state.x,
+        y: rt.state.y,
+        vx: rt.state.vx,
+        vy: rt.state.vy,
+        t: rt.state.t,
+      });
+      if (rt.trace.length > 4000) rt.trace.shift();
+    } else if (last) {
+      // 同一子步内被约束/碰撞修正过：更新最后一个点的位置，别让图抖动
+      last.x = rt.state.x;
+      last.y = rt.state.y;
+      last.vx = rt.state.vx;
+      last.vy = rt.state.vy;
+    }
+  }
+
+  // ---- 滑轮系统（牛顿第二定律）----
+  // 小车 A 在倾角 θ 的轨道上（可调动摩擦因数 μ），砝码 B 竖直下落。
+  // 老师 2026-12-18：轨道可调动摩擦因数和倾角；实时显示力与速度。
+  //
+  // 沿绳方向列牛顿第二定律（取砝码下落、小车上坡为正）：
+  //   砝码：  m·g − T = m·a
+  //   小车：  T − M·g·sinθ − μ·M·g·cosθ = M·a
+  // 联立：a = [m·g − M·g·sinθ − μ·M·g·cosθ] / (M + m)
+  //       T = m·g − m·a = m·(g − a)
+  // a<0 表示小车下滑、砝码上升（摩擦/重力分力占优）。
+  for (const pu of world.pulleys || []) {
+    const rtA = runtime.get(pu.a);
+    const rtB = runtime.get(pu.b);
+    if (!rtA || !rtB) continue;
+    const bodyA = world.bodies.find((b) => b.id === pu.a);
+    const bodyB = world.bodies.find((b) => b.id === pu.b);
+    if (!bodyA || !bodyB) continue;
+    const M = bodyA.params.mass;
+    const m = bodyB.params.mass;
+    const theta = pu.inclination || 0;
+    const mu = pu.friction || 0;
+    // ⚠️ 这段在所有球的子步循环**之后**执行，每帧只跑一次，
+    // 所以必须用完整 dt（不是子步 h），否则加速度只有 1/substeps。
+    const stepDt = h * substeps; // = dt
+    const drive = m * gPx - M * gPx * Math.sin(theta) - mu * M * gPx * Math.cos(theta);
+    let a = drive / (M + m); // 小车沿斜面向上、砝码向下的加速度
+    // 静摩擦：若驱动力不足以克服静摩擦，系统静止（a=0）。
+    if (Math.abs(a) > 0 && mu > 0) {
+      const maxStatic = mu * M * gPx * Math.cos(theta);
+      const netDrive = m * gPx - M * gPx * Math.sin(theta);
+      if (Math.abs(netDrive) <= maxStatic && Math.abs(rtA.state.vx) < 1) a = 0;
+    }
+    const T = m * (gPx - a); // 绳张力（px·kg/s²）；显示时除以 ppm*kg 换成 N
+
+    // 小车 A：沿斜面方向 (cosθ, −sinθ) 运动
+    // ⚠️ 不要再用"球必须在滑轮下方"这个门控：轨道倾角为负时车在滑轮上方，
+    // 会被整段跳过（老师 2026-12-18 晚：负倾角时小车不动）。
+    const tx = Math.cos(theta);
+    const ty = -Math.sin(theta);
+    if (rtA) {
+      rtA.state.vx += a * tx * stepDt;
+      rtA.state.vy += a * ty * stepDt;
+      rtA.landed = false;
+    }
+    // 砝码 B：RK4 已施加 g，这里补张力产生的减速 −T/m，合加速度 = a
+    rtB.state.vy -= (T / m) * stepDt;
+    rtB.state.x = pu.x; // 限定在滑轮正下方
+    rtB.landed = false;
+
+    // 供界面实时显示力与速度（老师 2026-12-18）
+    // T 的单位是 kg·px/s²，除以 ppm 换成 N（kg·m/s²）
+    rtA.pulleyForce = T / world.ppm;       // 小车所受拉力 F = T（N）
+    rtA.pulleyAccel = a / world.ppm;       // 加速度（m/s²）
+    rtA.pulleySpeed = Math.hypot(rtA.state.vx, rtA.state.vy) / world.ppm; // 速率（m/s）
+  }
+
+  return { runtime, warnings };
+}
+
+/**
+ * 一维球间碰撞（教材 L6 气垫导轨动量守恒）。
+ *
+ * 老师 2026-12-18 两个问题：
+ *  1) 开头抽搐：原实现用 `+0.5` 的固定 overlap 把球**往后推**，
+ *     x-t 图开头会出现一小段倒退；这里改成只消除**真实穿透量**，
+ *     绝不把球推到碰撞前位置之前。
+ *  2) 高速穿模：碰撞检测必须在**每个子步**做（见 advance 里调用），
+ *     不能只在整帧末尾做一次。
+ *
+ * 同时用**扫掠检测**兜底：若这一步两球"擦肩而过"（上一子步还没接触、
+ * 这一子步已经相互穿过），也按碰撞处理，避免高速穿模。
+ */
+function resolveBallCollisions(world, runtime) {
+  const balls = world.bodies;
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const A = balls[i];
+      const B = balls[j];
+      // 只让显式标记了 collidable 的球参与（普通实验不受影响）
+      if (!A.el.props?.collidable && !B.el.props?.collidable) continue;
+      const rA = runtime.get(A.id);
+      const rB = runtime.get(B.id);
+      if (!rA || !rB) continue;
+      const sa = rA.state;
+      const sb = rB.state;
+      // 同一水平线上（气垫导轨）
+      if (Math.abs(sa.y - sb.y) > (A.radius + B.radius) * 0.8) continue;
+      const dx = sb.x - sa.x;
+      const dist = Math.abs(dx);
+      const minDist = A.radius + B.radius;
+
+      // 是否在靠近：(sa.vx − sb.vx)·dx > 0 表示 A 正朝 B 靠近。
+      const approaching = (sa.vx - sb.vx) * dx;
+      if (approaching <= 0) continue; // 已在分离，不重复处理
+
+      // 穿模兜底：一子步内两球可能从"未接触"直接穿到"已错开"。
+      // 用上一子步的位置判断：若之前还没接触、现在已相互越过（dx 变号），
+      // 也当作碰撞处理（把相对位置视为刚好接触）。
+      let effectiveDist = dist;
+      if (dist > minDist) {
+        const prevDx = (rA._prevX !== undefined && rB._prevX !== undefined)
+          ? rB._prevX - rA._prevX
+          : dx;
+        if (Math.sign(prevDx) !== Math.sign(dx) && Math.abs(prevDx) <= minDist * 3) {
+          effectiveDist = 0; // 擦肩而过：按正面碰撞处理
+        } else {
+          continue;
+        }
+      }
+
+      const mA = A.params.mass;
+      const mB = B.params.mass;
+      const e = Math.max(0, Math.min(1, A.restitution * B.restitution));
+      const dir = dx >= 0 ? 1 : -1;
+
+      if (A.anchored || B.anchored) {
+        // 锚定球 = 无限质量的墙：自己不动，只有另一个球被弹开
+        // （老师 2026-12-18：锚定相当于用胶水粘在画布上、不受力）。
+        const other = A.anchored ? sb : sa;
+        const fixed = A.anchored ? sa : sb;
+        // 相对固定球反弹：v' = v_wall − e·(v_other − v_wall)
+        // （固定球视为无限质量，速度不变）
+        const wallV = fixed.vx;
+        const otherNew = wallV - e * (other.vx - wallV);
+        if (A.anchored) sb.vx = otherNew;
+        else sa.vx = otherNew;
+        // 穿透量全部由活动球让开
+        const penetration = Math.max(0, minDist - effectiveDist);
+        if (penetration > 0) {
+          if (A.anchored) sb.x += dir * penetration;
+          else sa.x -= dir * penetration;
+        }
+      } else {
+        // 老师 2026-12-19：入射球改为"初速 0 从斜面滑下"后，OP（不碰时的射程）
+        // 不能再从 props.v0 取（那是 0），要用碰撞前瞬间的速度作基准。
+        // 必须在下面修改速度之前记。
+        if (rA.preCollisionVx === undefined) {
+          rA.preCollisionVx = sa.vx;
+          rB.preCollisionVx = sb.vx;
+          // 教材 O 点：碰撞位置（碰后入射球停在此、被碰球从此飞出）
+          rA.collisionX = (sa.x + sb.x) / 2;
+          rB.collisionX = rA.collisionX;
+          // 碰撞时刻（飞行时间 = 落地时刻 − 碰撞时刻）
+          rA.collisionT = sa.t;
+          rB.collisionT = sb.t;
+        }
+        const total = mA + mB;
+        const u = sa.vx - sb.vx;
+        const va = (mA * sa.vx + mB * sb.vx - mB * e * u) / total;
+        const vb = va + e * u;
+        sa.vx = va;
+        sb.vx = vb;
+        // 碰后速度：落点法 OM/ON 用"碰后速度 × 飞行时间"算，
+        // 避免反弹球滑回斜面又下来、污染最终位置（老师 2026-12-19）。
+        if (rA.postCollisionVx === undefined) {
+          rA.postCollisionVx = va;
+          rB.postCollisionVx = vb;
+        }
+
+        // 只消除真实穿透量，不再额外 +0.5 往后推。
+        // 且每球最多退让到"刚好接触"，绝不越过碰撞时刻的位置。
+        const penetration = Math.max(0, minDist - effectiveDist);
+        if (penetration > 0) {
+          const share = penetration / 2;
+          sa.x -= dir * share;
+          sb.x += dir * share;
+        }
+      }
+
+      rA.collided = true;
+      rB.collided = true;
+    }
+  }
+  // 记录本子步位置，供下一子步的穿模兜底判断；
+  // 同时把碰撞修正后的位置同步到 trace 最后一点，避免 x-t 图出现倒退抽搐。
+  for (const b of balls) {
+    const rt = runtime.get(b.id);
+    if (rt) {
+      rt._prevX = rt.state.x;
+      const last = rt.trace?.[rt.trace.length - 1];
+      if (last && Math.abs(last.t - rt.state.t) < 1e-9) {
+        last.x = rt.state.x;
+        last.y = rt.state.y;
+      }
+    }
+  }
+}
+
+/**
+ * 求解入口：把场景推进到"当前时刻"，返回统一形状。
+ *
+ * 注意：运动学是有状态的（需要跨帧累积），所以调用方要传 runtime。
+ * 这与电路求解的"无状态、随时可重算"不同。
+ *
+ * @param {object} scene
+ * @param {{ runtime?: Map<string,object>, dt?: number, substeps?: number }} [opts]
+ */
+export function solveKinematics(scene, opts = {}) {
+  const dt = opts.dt ?? 0;
+  const runtime = opts.runtime || new Map();
+
+  let warnings = [];
+  if (dt > 0) {
+    const r = advance(scene, runtime, dt, { substeps: opts.substeps ?? 4 });
+    warnings = r.warnings;
+  } else if (runtime.size === 0) {
+    // 首帧：只建初始态，不推进
+    const w = buildWorld(scene);
+    warnings = w.warnings;
+    for (const b of w.bodies) {
+      runtime.set(b.id, { state: { ...b.state }, trace: [{ ...b.state }], landed: false });
+    }
+  }
+
+  const world = buildWorld(scene);
+  const ppm = world.ppm;
+  const bodies = new Map();
+  const readings = [];
+
+  for (const b of world.bodies) {
+    const rt = runtime.get(b.id);
+    if (!rt) continue;
+    const s = rt.state;
+    bodies.set(b.id, {
+      x: s.x,
+      y: s.y,
+      vx: s.vx,
+      vy: s.vy,
+      t: s.t,
+      speed: Math.hypot(s.vx, s.vy),
+      landed: rt.landed,
+      trace: rt.trace,
+      // 首次落地点（教材平抛落点法用）：x 是屏幕坐标，vx 是落地瞬间水平速度
+      landing: rt.landing ? { ...rt.landing } : null,
+      radius: b.radius,
+      // 换算成"米"给读数用。
+      // 注意 y 的符号：屏幕 y 向下为正，但老师要读的是"下落了多少"，
+      // 所以这里给的是**下落距离**（正数递增），不是屏幕坐标差的反号。
+      xm: (s.x - b.el.x) / ppm,
+      dropm: (s.y - b.el.y) / ppm, // 下落距离，正数
+      vxm: s.vx / ppm,
+      vym: s.vy / ppm, // 向下为正，与 dropm 一致
+      speedm: Math.hypot(s.vx, s.vy) / ppm,
+      // 滑轮系统实时力/加速度（老师 2026-12-18：实时显示力和速度）
+      force: rt.pulleyForce,
+      accel: rt.pulleyAccel,
+      // 落点法基准（老师 2026-12-19：小球初速改为 0，从斜面滑下）
+      preCollisionVx: rt.preCollisionVx,
+      postCollisionVx: rt.postCollisionVx,
+      collisionX: rt.collisionX,
+      collisionT: rt.collisionT,
+    });
+    readings.push({
+      id: b.id,
+      label: "小球",
+      t: s.t,
+      x: (s.x - b.el.x) / ppm,
+      y: (s.y - b.el.y) / ppm,
+      v: Math.hypot(s.vx, s.vy) / ppm,
+    });
+  }
+
+  return {
+    ok: true,
+    domain: "kinematics",
+    bodies,
+    branches: new Map(), // 保持接口一致：电路专属字段留空
+    readings,
+    warnings,
+    groundY: world.groundY,
+    ppm,
+    runtime,
+  };
+}
+
+/** 复位：清空运行态，回到场景定义的初始状态 */
+export function resetKinematics(scene) {
+  return new Map();
+}
+
+/** 场景里是否有运动体 */
+export function hasBodies(scene) {
+  return scene.elements.some((e) => e.type === "ball");
+}
