@@ -1,5 +1,5 @@
 /**
- * 发布验收（v1.0.0）：图标/品牌/关于/更新/选择语义。
+ * 发布验收（v1.0.1）：图标/品牌/关于/更新/选择语义。
  * 用法：node test/acceptance_release.mjs
  */
 import { launch, sleep } from "./cdp.mjs";
@@ -23,9 +23,9 @@ ok("LICENSE 为 GPL-3.0", /GNU GENERAL PUBLIC LICENSE[\s\S]*Version 3, 29 June 2
 const notice = readFileSync(join(ROOT, "NOTICE"), "utf8");
 ok("NOTICE 含开源协议、WebView2 SDK/第三方 NOTICE、.NET/PowerShell 致谢", /GNU General Public License/.test(notice) && /Chromium/.test(notice) && /BSD-3-Clause/.test(notice) && /Node\.js/.test(notice) && /WebView2 SDK/.test(notice) && /Windows PowerShell/.test(notice) && /Antlr3\.Runtime/.test(notice) && /StringTemplate4/.test(notice));
 const vj = JSON.parse(readFileSync(join(ROOT, "version.json"), "utf8"));
-ok("version.json 版本 1.0.0", vj.version === "1.0.0" && /github\.com\/WalesLiao\/ClassLab-Physics\/?/.test(vj.downloadUrl));
+ok("version.json 版本 1.0.1", vj.version === "1.0.1" && /github\.com\/WalesLiao\/ClassLab-Physics\/?/.test(vj.downloadUrl));
 const ignore = readFileSync(join(ROOT, ".gitignore"), "utf8");
-ok(".gitignore 忽略维护文档/Release 文案/截图/归档/安装器脚本及构建临时文件", [/\/docs\/维护与发布\.md/, /\/docs\/Release-1\.0\.0\.md/, /\/docs\/images\//, /\/docs\/archive\//, /\/installer\/ClassLab-Physics\.iss/, /\/dist\//, /_shots\//, /_\*\.mjs/].every((re) => re.test(ignore)));
+ok(".gitignore 忽略维护文档/Release 文案/截图/归档/安装器脚本及构建临时文件", [/\/docs\/维护与发布\.md/, /\/docs\/Release-\*\.md/, /\/docs\/images\//, /\/docs\/archive\//, /\/installer\/ClassLab-Physics\.iss/, /\/dist\//, /_shots\//, /_\*\.mjs/].every((re) => re.test(ignore)));
 ok("使用文档与技术文档存在", ["使用文档.md", "技术文档.md"].every((n) => existsSync(join(ROOT, "docs", n))));
 
 console.log("── 2. 浏览器：图标/品牌/关于与更新 ───────────────────");
@@ -75,7 +75,7 @@ const r = await c.eval(`(async () => {
   window.fetch = async (url, opts) => {
     if (String(url).startsWith("https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json")) {
       if (mode === "new") return new Response(JSON.stringify({ version: "1.2.3", releasedAt: "2027-01-01", downloadUrl: "javascript:alert(1)", changelog: ["修复 A", "新增 B"] }), { status: 200 });
-      if (mode === "same") return new Response(JSON.stringify({ version: "1.0.0", releasedAt: "2026-12-22" }), { status: 200 });
+      if (mode === "same") return new Response(JSON.stringify({ version: "1.0.1", releasedAt: "2026-12-22" }), { status: 200 });
       return new Response("not found", { status: 404 });
     }
     return origFetch(url, opts);
@@ -100,8 +100,8 @@ const r = await c.eval(`(async () => {
 })()`);
 ok("页面标题/品牌为 ClassLab·Physics 物理实验室", r.title === "ClassLab·Physics 物理实验室" && r.brand === "ClassLab");
 ok("顶栏图标为实际图片且加载成功", r.logo.tag === "IMG" && /assets\/logo\.ico/.test(r.logo.src) && r.logo.w === 256 && r.logo.h === 256);
-ok("多尺寸 PNG/ICO 的 link 标签齐全且带缓存版本", r.icons.length >= 11 && r.icons.filter((h) => /\?v=1\.0\.0-hd2$/.test(h)).length === r.icons.length);
-ok("版本 1.0.0 且本地 version.json 同步", r.version === "1.0.0" && r.initialUpdate.version === "1.0.0");
+ok("多尺寸 PNG/ICO 的 link 标签齐全且带缓存版本", r.icons.length >= 11 && r.icons.filter((h) => /\?v=1\.0\.1-hd2$/.test(h)).length === r.icons.length);
+ok("版本 1.0.1 且本地 version.json 同步", r.version === "1.0.1" && r.initialUpdate.version === "1.0.1");
 ok("框内空白保持全选", r.insideKeep === 5, `selection=${r.insideKeep}`);
 ok("框外空白取消全选", r.outsideClear === 0, `selection=${r.outsideClear}`);
 ok("关于标题/目录式 5 项", /关于 ClassLab·Physics/.test(r.aboutTitle) && JSON.stringify(r.nav) === JSON.stringify(["软件信息", "检查更新", "用户协议", "开源许可与致谢", "项目仓库"]), r.nav.join("/"));
@@ -114,7 +114,7 @@ ok("致谢含许可证名与项目链接", /BSD-3-Clause/.test(r.creditsText) &&
 ok("致谢含打包期 .NET / PowerShell / WebView2 SDK / 其第三方组件", /\.NET Framework/.test(r.creditsText) && /Windows PowerShell/.test(r.creditsText) && /Microsoft\.Web\.WebView2 SDK/.test(r.creditsText) && /Antlr3\.Runtime/.test(r.creditsText) && /StringTemplate4/.test(r.creditsText));
 ok("发现新版本弹窗与更新说明", r.newTitle === "发现新版本" && /最新版本：1\.2\.3/.test(r.newText) && /修复 A/.test(r.newText) && /新增 B/.test(r.newText));
 ok("不安全下载 URL 回退到官方发布页", r.opened.length === 1 && r.opened[0] === "https://github.com/WalesLiao/ClassLab-Physics/releases", r.opened[0]);
-ok("已是最新版本提示", r.sameTitle === "检查更新" && /当前已是最新版本：1\.0\.0/.test(r.sameText));
+ok("已是最新版本提示", r.sameTitle === "检查更新" && /当前已是最新版本：1\.0\.1/.test(r.sameText));
 ok("HTTP 失败提示", r.errTitle === "检查更新失败");
 ok("失败弹窗中 GitHub 地址可点击", r.errLinks.includes("https://github.com/WalesLiao/ClassLab-Physics/releases"), JSON.stringify(r.errLinks));
 ok("用户协议已删除“全文见本页”", !/全文见本页/.test(r.licenseText || ""));

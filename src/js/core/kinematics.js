@@ -370,8 +370,11 @@ export function advance(scene, runtime, dt, opts = {}) {
     }
     if (rt.landed && !(world.conveyors && world.conveyors.length)) continue;
 
-    // 像素制下的参数：长度用 px，时间用 s
-    const p = { g: gPx, drag: b.params.drag, mass: b.params.mass };
+    // 像素制下的参数：长度用 px，时间用 s。
+    // 线性阻力系数 k 与 px/s 速度直接相乘即为 px/s²；恒力阻力 F₀ 是牛顿，
+    // 需要乘 ppm 把 m/s² 转成 px/s²。dragType 也必须传入，否则恒力模型会失效。
+    const dragForPx = b.params.dragType === "constant" ? b.params.drag * ppm : b.params.drag;
+    const p = { g: gPx, drag: dragForPx, dragType: b.params.dragType, mass: b.params.mass };
 
     for (let k = 0; k < substeps; k++) {
       // 传送带：球停在皮带上时，水平速度被皮带带走（模拟摩擦带动）。

@@ -29,6 +29,8 @@ import {
   buildTopology,
   lampResistance,
 } from "../src/js/core/circuit.js";
+import { stepSimulation, createRuntime } from "../src/js/core/sim.js";
+import { buildPreset } from "../src/js/presets.js";
 
 /* ------------------------------------------------------------------ *
  * 迷你测试框架
@@ -677,6 +679,50 @@ test("性能：E1 规模（20 支路）< 1ms，300 支路 < 50ms", () => {
   console.log(`      （E1 规模 20 支路: ${msSmall.toFixed(3)} ms/次；300 支路: ${msBig.toFixed(1)} ms/次）`);
   assert(msSmall < 1, `20 支路单次求解 ${msSmall.toFixed(3)}ms，应 < 1ms（每帧都要算）`);
   assert(msBig < 50, `300 支路单次求解 ${msBig.toFixed(1)}ms，偏慢`);
+});
+
+/* ------------------------------------------------------------------ *
+ * 光学 / 多光源
+ * ------------------------------------------------------------------ */
+suite("光学 / 多光源");
+
+function multiLaserScene(presetId, secondProps, secondPos) {
+  const s = buildPreset(presetId);
+  const first = s.elements.find((e) => e.type === "laser");
+  assert(first, "预设缺少激光光源");
+  const second = JSON.parse(JSON.stringify(first));
+  second.id = "LS2";
+  second.label = "LS2";
+  Object.assign(second, secondPos);
+  Object.assign(second.props, secondProps);
+  s.elements.push(second);
+  return s;
+}
+
+test("玻璃砖实验同时追踪两个激光光源", () => {
+  const s = multiLaserScene("glassRefraction", { angle: 30, wavelength: 532 }, { x: 340, y: 320 });
+  const r = stepSimulation(s, createRuntime(s), { dt: 0, paused: false });
+  assert(r.ok, r.error);
+  assert(r.domain === "optics", "应识别为光学域");
+  assert(r.optics.sources.length === 2, `应有两个光源，实际 ${r.optics.sources.length}`);
+  assert(r.optics.rays.length >= 2, `应有至少两条光路，实际 ${r.optics.rays.length}`);
+  assert(r.optics.raySources.length === r.optics.rays.length, "每条光路都应有对应的光源元数据");
+  assert(r.optics.sources.every((src) => src.rays.length > 0), "每个光源都应产生光路");
+  assert(r.optics.sources.every((src) => src.refractions.length > 0), "两个光源都应进入玻璃砖产生折射");
+  const lambdas = r.optics.raySources.map((src) => src.lambda).sort((a, b) => a - b);
+  assert(JSON.stringify(lambdas) === JSON.stringify([532, 633]), `波长应分别保留，实际 ${JSON.stringify(lambdas)}`);
+});
+
+test("双缝实验的两个光源各自产生干涉条纹", () => {
+  const s = multiLaserScene("doubleSlit", { angle: -8, wavelength: 532 }, { x: 180, y: 300 });
+  const r = stepSimulation(s, createRuntime(s), { dt: 0, paused: false });
+  assert(r.ok, r.error);
+  assert(r.optics.sources.length === 2, `应有两个光源，实际 ${r.optics.sources.length}`);
+  assert(r.optics.fringeSets.length === 2, `应有两套干涉条纹，实际 ${r.optics.fringeSets.length}`);
+  assert(r.optics.fringeSets.every((fs) => fs.fringes.positions.length > 0), "每套条纹都应有明暗位置");
+  const wavelengths = r.optics.fringeSets.map((fs) => fs.lambda).sort((a, b) => a - b);
+  assert(JSON.stringify(wavelengths) === JSON.stringify([532, 633]), `条纹应保留各自波长，实际 ${JSON.stringify(wavelengths)}`);
+  assert(r.readings.some((x) => x.id === "LS2"), "多光源读数应包含第二个光源的读数");
 });
 
 /* ------------------------------------------------------------------ *

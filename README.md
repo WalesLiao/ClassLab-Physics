@@ -1,13 +1,13 @@
 # ClassLab·Physics 物理实验室
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-1.0.1-blue.svg)](#)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Offline](https://img.shields.io/badge/runtime-offline-2ea44f.svg)](#)
 
 面向高中物理课堂的本地虚拟实验演示工具。**纯 Canvas 2D、零前端依赖、单版本、默认完全离线**；内置电路、运动学与动力学、单摆、动量守恒、几何光学与波动光学共 **11 个实验**。
 
 - 开发者：**WalesLiao**
-- 版本：**1.0.0**
+- 版本：**1.0.1**
 - 仓库：<https://github.com/WalesLiao/ClassLab-Physics>
 - 开源许可证：**GNU General Public License v3.0（GPL-3.0）** — <https://www.gnu.org/licenses/gpl-3.0.html>
 
@@ -28,13 +28,13 @@
 ### 下载
 
 - **Release 下载**：<https://github.com/WalesLiao/ClassLab-Physics/releases>
-- 安装版：`ClassLab-Physics-Release-1.0.0-setup.exe`（默认安装到 `C:\Program Files\ClassLab-Physics`）
-- 便携版：`ClassLab-Physics-1.0.0-win-x64.zip`（解压后直接运行 exe，不写注册表）
+- 安装版：`ClassLab-Physics-Release-1.0.1-setup.exe`（默认安装到 `C:\Program Files\ClassLab-Physics`）
+- 便携版：`ClassLab-Physics-1.0.1-win-x64.zip`（解压后直接运行 exe，不写注册表）
 
 ### 使用发布包
 
-1. 下载/解压 `ClassLab-Physics-1.0.0-win-x64.zip`。
-2. 双击 `ClassLab-Physics-1.0.0\ClassLab-Physics.exe`。
+1. 下载/解压 `ClassLab-Physics-1.0.1-win-x64.zip`。
+2. 双击 `ClassLab-Physics-1.0.1\ClassLab-Physics.exe`。
 3. 在顶部「实验」菜单选择内置实验，点「继续」开始演示；右侧可改属性并查看读数。
 
 系统要求：Windows 10/11 x64，已安装 Microsoft Edge WebView2 Runtime（Windows 10/11 通常随 Edge 自带）。
@@ -55,7 +55,7 @@
 powershell -ExecutionPolicy Bypass -File tools\build_release.ps1
 ```
 
-输出到 `dist/ClassLab-Physics-1.0.0/` 与 `dist/ClassLab-Physics-1.0.0-win-x64.zip`。发布包只含运行文件、exe、LICENSE、NOTICE、version.json，**不包含 README 或 Markdown 用户协议**。
+输出到 `dist/ClassLab-Physics-1.0.1/` 与 `dist/ClassLab-Physics-1.0.1-win-x64.zip`。发布包只含运行文件、exe、LICENSE、NOTICE、version.json，**不包含 README 或 Markdown 用户协议**。
 
 ## 文档
 
@@ -90,6 +90,7 @@ node test/acceptance_l8.mjs
 node test/acceptance_l6.mjs
 node test/acceptance_l2.mjs
 node test/acceptance_release.mjs
+node test/acceptance_optics_force.mjs
 ```
 
 > 浏览器测试通过 CDP 启动独立配置的 headless Edge；请勿在桌面正在编辑时使用会结束所有 Edge 进程的旧式便利脚本。详见测试脚本头部。

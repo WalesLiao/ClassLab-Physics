@@ -479,6 +479,18 @@ test("10 个球同场 < 10ms/秒", () => {
   assert(ms < 10, `${ms.toFixed(2)}ms 偏慢`);
 });
 
+test("恒力空气阻力按 F₀ 生效，不被误当成线性阻力", () => {
+  const scene = projectileScene({ v0: 10, angle: 0, x: 100, y: 600, drag: 2, mass: 1, g: 0 });
+  scene.elements[1].y = 100000;
+  scene.meta.dragType = "constant";
+  const w = buildWorld(scene);
+  const rt = new Map();
+  for (const b of w.bodies) rt.set(b.id, { state: { ...b.state }, trace: [], landed: false });
+  for (let i = 0; i < 30; i++) advance(scene, rt, 1 / 60, { substeps: 4 });
+  // 初速 10 m/s，恒力 2 N / 1 kg 反向 → 0.5 s 后应为 9 m/s。
+  near(rt.get("b1").state.vx / PPM, 9, 0.05, "0.5s 时水平速度（m/s）");
+});
+
 /* ------------------------------------------------------------------ *
  * 汇总
  * ------------------------------------------------------------------ */

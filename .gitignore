@@ -2,7 +2,7 @@
 /dist/
 /release/
 /docs/维护与发布.md
-/docs/Release-1.0.0.md
+/docs/Release-*.md
 /docs/images/
 /docs/archive/
 /installer/ClassLab-Physics.iss

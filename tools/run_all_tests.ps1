@@ -112,6 +112,9 @@ Clear-Browsers
 Step "L2 acceptance (real Edge + CDP)" { & $node "test\acceptance_l2.mjs" }
 Clear-Browsers
 
+Step "optics/force acceptance (real Edge + CDP)" { & $node "test\acceptance_optics_force.mjs" }
+Clear-Browsers
+
 Write-Host ""
 Write-Host ("=" * 60) -ForegroundColor DarkGray
 $results | Format-Table -AutoSize

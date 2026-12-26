@@ -273,19 +273,20 @@ function solveOptics(scene, opts = {}) {
     readings: [],
     warnings: [],
     optics: {
-      emitting, rays: [], fringes: null, refraction: null,
-      refractions: [], refractionCount: 0, reflectionCount: 0,
+      emitting, rays: [], raySources: [], sources: [], fringes: null, fringeSets: [],
+      refraction: null, refractions: [], refractionCount: 0, reflectionCount: 0,
     },
   };
   // 老师 2026-12-19 晚：光学实验默认暂停 —— 暂停时激光不发光：不生成光路、条纹和读数；
   // 点“继续”后 emitting=true 才实时演算光路。
   if (!emitting) return result;
-  const laser = scene.elements.find((e) => e.type === "laser");
+  const lasers = scene.elements.filter((e) => e.type === "laser");
   const glasses = scene.elements.filter((e) => e.type === "glassBlock");
   const slit = scene.elements.find((e) => e.type === "doubleSlit");
   const screen = scene.elements.find((e) => e.type === "opticalScreen");
+  const multi = lasers.length > 1;
 
-  if (laser) {
+  for (const laser of lasers) {
     const a = ((laser.props?.angle ?? 0) * Math.PI) / 180;
     const dir = { dx: Math.cos(a), dy: Math.sin(a) };
     const origin = { x: laser.x, y: laser.y };
@@ -293,6 +294,11 @@ function solveOptics(scene, opts = {}) {
     const lambda = Number.isFinite(laser.props?.wavelength)
       ? laser.props.wavelength
       : (scene.meta?.lambda ?? DEFAULT_LAMBDA);
+    const source = {
+      id: laser.id, lambda,
+      rays: [], refractions: [], refraction: null, fringes: null,
+      refractionCount: 0, reflectionCount: 0,
+    };
 
     if (glasses.length) {
       // 老师 2026-12-19 晚：多个玻璃砖 + 多次折射（不再只 find 第一块玻璃砖）。
@@ -310,19 +316,20 @@ function solveOptics(scene, opts = {}) {
         x0: origin.x, y0: origin.y, dx: dir.dx, dy: dir.dy,
         blocks, maxRefractions,
       });
-      result.optics.rays.push(trace.points);
-      result.optics.refractions = trace.refractions;
-      result.optics.refractionCount = trace.refractionCount;
-      result.optics.reflectionCount = trace.reflectionCount;
+      source.rays.push(trace.points);
+      source.refractions = trace.refractions.map((rf) => ({ ...rf, sourceId: laser.id, lambda }));
+      source.refractionCount = trace.refractionCount;
+      source.reflectionCount = trace.reflectionCount;
       // 兼容旧字段 refraction：第一次进入玻璃砖（入射面）的折射
       const enter = trace.refractions.find((e) => e.kind === "enter") || null;
       if (enter) {
-        result.optics.refraction = enter;
+        source.refraction = { ...enter, sourceId: laser.id, lambda };
+        if (!result.optics.refraction) result.optics.refraction = source.refraction;
         result.readings.push(
-          { id: "i", label: "入射角 i", v: enter.iDeg, unit: "°" },
-          { id: "r", label: "折射角 r", v: enter.rDeg, unit: "°" },
-          { id: "n", label: "折射率 n", v: enter.nMeasured, unit: "" },
-          { id: "nr", label: "折射次数", v: trace.refractionCount, unit: "次" },
+          { id: multi ? laser.id : "i", label: "入射角 i", v: enter.iDeg, unit: "°" },
+          { id: multi ? laser.id : "r", label: "折射角 r", v: enter.rDeg, unit: "°" },
+          { id: multi ? laser.id : "n", label: "折射率 n", v: enter.nMeasured, unit: "" },
+          { id: multi ? laser.id : "nr", label: "折射次数", v: trace.refractionCount, unit: "次" },
         );
       }
     } else if (slit && screen) {
@@ -335,18 +342,28 @@ function solveOptics(scene, opts = {}) {
         screenH: screen.props?.h ?? 300,
         screenCx: screen.x, screenCy: screen.y,
       });
-      result.optics.fringes = fr;
-      result.optics.rays.push([origin, { x: slit.x, y: slit.y }]);
+      source.fringes = fr;
+      source.rays.push([origin, { x: slit.x, y: slit.y }]);
+      result.optics.fringeSets.push({ sourceId: laser.id, lambda, fringes: fr });
+      if (!result.optics.fringes) result.optics.fringes = fr;
       result.readings.push(
-        { id: "L", label: "缝屏距 L", v: L, unit: "px" },
-        { id: "d", label: "缝间距 d", v: slit.props?.separation ?? 60, unit: "px" },
-        { id: "lambda", label: "波长 λ", v: lambda, unit: "nm" },
-        { id: "dx", label: "条纹间距 Δx", v: fr.spacingPx, unit: "px" },
+        { id: multi ? laser.id : "L", label: "缝屏距 L", v: L, unit: "px" },
+        { id: multi ? laser.id : "d", label: "缝间距 d", v: slit.props?.separation ?? 60, unit: "px" },
+        { id: multi ? laser.id : "lambda", label: "波长 λ", v: lambda, unit: "nm" },
+        { id: multi ? laser.id : "dx", label: "条纹间距 Δx", v: fr.spacingPx, unit: "px" },
       );
     } else {
       // 没有玻璃/双缝：画一条直线光
-      result.optics.rays.push([origin, { x: origin.x + dir.dx * 600, y: origin.y + dir.dy * 600 }]);
+      source.rays.push([origin, { x: origin.x + dir.dx * 600, y: origin.y + dir.dy * 600 }]);
     }
+    for (const pts of source.rays) {
+      result.optics.rays.push(pts);
+      result.optics.raySources.push({ sourceId: laser.id, lambda });
+    }
+    result.optics.sources.push(source);
+    result.optics.refractions.push(...source.refractions);
+    result.optics.refractionCount += source.refractionCount;
+    result.optics.reflectionCount += source.reflectionCount;
   }
   return result;
 }

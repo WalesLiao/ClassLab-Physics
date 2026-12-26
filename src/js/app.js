@@ -1721,7 +1721,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.0.1";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2022,7 +2022,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-      img.src = "assets/logo.ico?v=1.0.0-hd2";
+  img.src = "assets/logo.ico?v=1.0.1-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -3039,7 +3039,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.0.0",
+  version: "1.0.1",
   buildPreset,
   defaultProps,
   records,

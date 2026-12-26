@@ -785,22 +785,27 @@ export class Editor {
     const lambda = Number.isFinite(laser?.props?.wavelength)
       ? laser.props.wavelength
       : (this.scene.meta?.lambda ?? 633);
-    const rayColor = wavelengthColor(lambda);
     ctx.save();
     ctx.lineJoin = "round";
 
-    // 光路折线（颜色随光源光质/波长变化）
-    for (const pts of opt.rays || []) {
-      if (!pts || pts.length < 2) continue;
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.strokeStyle = rayColor;
-      ctx.lineWidth = 2.5 / this.view.scale;
-      ctx.shadowColor = rayColor;
-      ctx.shadowBlur = 6;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+    // 光路折线（每个光源独立着色；同一场景内允许同时放多个激光光源）
+    const opticsSources = Array.isArray(opt.sources) && opt.sources.length
+      ? opt.sources
+      : [{ id: laser?.id || "", lambda, rays: opt.rays || [] }];
+    for (const source of opticsSources) {
+      const sourceColor = wavelengthColor(Number.isFinite(source.lambda) ? source.lambda : lambda);
+      for (const pts of source.rays || []) {
+        if (!pts || pts.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.strokeStyle = sourceColor;
+        ctx.lineWidth = 2.5 / this.view.scale;
+        ctx.shadowColor = sourceColor;
+        ctx.shadowBlur = 6;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
     }
 
     // 折射角标注（选项在玻璃砖性质里：showAngles）——支持多次折射：每块玻璃的入射事件分别标注
@@ -879,17 +884,23 @@ export class Editor {
       ctx.restore();
     });
 
-    // 双缝干涉条纹（明纹颜色随光质波长变化）
-    if (opt.fringes) {
-      for (const f of opt.fringes.positions) {
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, (f.bright ? 4 : 2) / this.view.scale, 0, Math.PI * 2);
-        ctx.fillStyle = f.bright ? rayColor : "rgba(80,100,130,0.9)";
-        ctx.fill();
+    // 双缝干涉条纹（多个光源各自成套，按各自波长着色；屏幕按叠加强度显示）
+    const fringeSets = Array.isArray(opt.fringeSets) && opt.fringeSets.length
+      ? opt.fringeSets
+      : (opt.fringes ? [{ sourceId: laser?.id || "", lambda, fringes: opt.fringes }] : []);
+    if (fringeSets.length) {
+      for (const fs of fringeSets) {
+        const fringeColor = wavelengthColor(Number.isFinite(fs.lambda) ? fs.lambda : lambda);
+        for (const f of fs.fringes.positions) {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, (f.bright ? 4 : 2) / this.view.scale, 0, Math.PI * 2);
+          ctx.fillStyle = f.bright ? fringeColor : "rgba(80,100,130,0.9)";
+          ctx.fill();
+        }
       }
 
       // 老师 2026-12-19：双缝实验右侧画一个放大的光屏，上有明暗相间的条纹，
-      // 并实时显示 Δx 和波长 λ。
+      // 并实时显示 Δx 和波长 λ。多光源时叠加各波长的强度。
       const screenEl = this.scene.elements.find((e) => e.type === "opticalScreen");
       if (screenEl) {
         const boxW = 260;
@@ -901,10 +912,7 @@ export class Editor {
         const innerW = boxW - 20;
         const innerH = 300;
         const screenH = screenEl.props?.h ?? 240;
-        const sp = opt.fringes.spacingPx || 20; // 真实屏上一条明纹到相邻明纹（px）
         const kBox = innerH / screenH; // 放大比例
-        const n = parseInt(rayColor.slice(1), 16);
-        const cr = (n >> 16) & 255, cg = (n >> 8) & 255, cb = n & 255;
 
         // 外框
         ctx.save();
@@ -917,10 +925,23 @@ export class Editor {
         // 真实光屏上的条纹位置保持原样）。强度 ∝ cos²(π·x/Δx)
         for (let xx = 0; xx < innerW; xx++) {
           const rel = (xx - (innerW - 1) / 2) / kBox; // 对应真实屏横向像素（与真实条纹间距同尺度放大）
-          const I = Math.cos((Math.PI * rel) / sp);
-          const a = Math.pow(I * I, 1.4);
-          ctx.fillStyle = `rgba(${cr},${cg},${cb},${a.toFixed(3)})`;
-          ctx.fillRect(innerX + xx, innerY, 1, innerH);
+          let sumA = 0, sumR = 0, sumG = 0, sumB = 0;
+          for (const fs of fringeSets) {
+            const sp = fs.fringes.spacingPx || 20;
+            const I = Math.cos((Math.PI * rel) / sp);
+            const a = Math.pow(I * I, 1.4);
+            const c = wavelengthColor(Number.isFinite(fs.lambda) ? fs.lambda : lambda);
+            const n = parseInt(c.slice(1), 16);
+            sumR += a * ((n >> 16) & 255);
+            sumG += a * ((n >> 8) & 255);
+            sumB += a * (n & 255);
+            sumA += a;
+          }
+          if (sumA > 1e-4) {
+            const alpha = Math.min(1, sumA / Math.max(1, fringeSets.length));
+            ctx.fillStyle = `rgba(${Math.round(sumR / sumA)},${Math.round(sumG / sumA)},${Math.round(sumB / sumA)},${alpha.toFixed(3)})`;
+            ctx.fillRect(innerX + xx, innerY, 1, innerH);
+          }
         }
         // 标注：实时 Δx 与波长
         ctx.fillStyle = "#9fb6cc";
@@ -928,13 +949,22 @@ export class Editor {
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillText("放大光屏", bx + 10, by + 7);
-        ctx.fillStyle = "#ffd166";
         ctx.font = "bold 13px ui-monospace, monospace";
-        ctx.fillText(`Δx = ${sp.toFixed(1)} px`, bx + 10, by + 338);
-        ctx.fillText(`λ = ${Math.round(lambda)} nm`, bx + 10, by + 360);
+        let ly = by + 332;
+        for (const fs of fringeSets.slice(0, 3)) {
+          const lam = Number.isFinite(fs.lambda) ? fs.lambda : lambda;
+          const sp = fs.fringes.spacingPx || 20;
+          ctx.fillStyle = wavelengthColor(lam);
+          ctx.fillText(
+            `${fringeSets.length > 1 && fs.sourceId ? fs.sourceId + "  " : ""}λ=${Math.round(lam)} nm · Δx=${sp.toFixed(1)} px`,
+            bx + 10,
+            ly,
+          );
+          ly += 22;
+        }
         ctx.fillStyle = "#8ba1ba";
         ctx.font = "11px system-ui, sans-serif";
-        ctx.fillText("明暗相间 · Δx = L·λ/d", bx + 10, by + 386);
+        ctx.fillText(fringeSets.length > 1 ? "多光源叠加 · Δx = L·λ/d" : "明暗相间 · Δx = L·λ/d", bx + 10, Math.min(by + 400, ly + 4));
         ctx.restore();
       }
     }
@@ -987,7 +1017,9 @@ export class Editor {
   /**
    * 受力示意图（老师 2026-12-19）：对勾选了 showForces 的力学元件，
    * 实时画出它受到的各个力，不同力用不同颜色。
-   *   重力 G — 红；支持力 N — 蓝；摩擦力 f — 橙；张力 T — 绿；合力 — 紫（虚线）
+   *   重力 G — 红；支持力 N — 蓝；摩擦力 f — 橙；空气阻力 F阻 — 青；
+   *   张力 T — 绿；合力 — 紫（虚线）；杆约束力 F杆 — 紫。
+   * 球的 showForces 画全部力；轨道/斜面的 showForces 画对应接触力；绳/杆的 showForces 画约束力。
    * 箭头长度按力的大小（N）归一化，旁边标力名和数值。
    */
   _drawForces(ctx) {
@@ -995,7 +1027,7 @@ export class Editor {
     if (!bodies) return;
     const g = this.scene.meta?.g ?? 9.8;
     const ppm = this.scene.meta?.pixelsPerMeter || 60;
-    const FORCE_COLORS = { G: "#ff5a5a", N: "#3fa9f5", f: "#ffa94d", T: "#3ec98a", sum: "#c084fc", rod: "#a78bfa" };
+    const FORCE_COLORS = { G: "#ff5a5a", N: "#3fa9f5", f: "#ffa94d", D: "#22d3ee", T: "#3ec98a", sum: "#c084fc", rod: "#a78bfa" };
     const arrow = (x, y, fx, fy, color, label) => {
       const len = Math.hypot(fx, fy);
       if (len < 1e-6) return;
@@ -1035,32 +1067,57 @@ export class Editor {
       const el = this.scene.elements.find((e) => e.id === id);
       if (!el) continue;
       const ballShow = !!el.props?.showForces;
+      const supportPlane = this._supportPlaneFor(b, el);
+      const supportShow = !!supportPlane?.el?.props?.showForces;
       // 连接到本球的绳/杆（没连接的不参与）
       const connectors = this.scene.elements.filter(
         (c) => (c.type === "rope" || c.type === "rod") &&
           c.props?.target === id && c.props?.__detached !== true,
       );
       const anyConnShow = connectors.some((c) => c.props?.showForces);
-      if (!ballShow && !anyConnShow) continue;
+      if (!ballShow && !anyConnShow && !supportShow) continue;
       const m = el.props?.mass ?? 1;
       const x = b.x, y = b.y;
       const forces = [];
+      const speedPx = Math.hypot(b.vx, b.vy);
       if (ballShow) {
         // 重力
         forces.push({ fx: 0, fy: m * g, color: FORCE_COLORS.G, label: "G" });
-        // 支持力 + 摩擦力：找球所在的斜面/水平轨
-        const supportPlane = this._supportPlaneFor(b, el);
-        if (supportPlane) {
-          const { nx, ny, tx, ty, mu } = supportPlane;
-          const N = m * g * Math.abs(ny); // 支持力 ≈ mg·cosθ
-          forces.push({ fx: nx * N, fy: ny * N, color: FORCE_COLORS.N, label: "N" });
-          if (mu > 0) {
-            const speed = Math.hypot(b.vx, b.vy);
-            if (speed > 1e-6) {
-              const fMag = mu * N;
-              forces.push({ fx: -(b.vx / speed) * fMag * Math.abs(tx), fy: -(b.vy / speed) * fMag * Math.abs(ty), color: FORCE_COLORS.f, label: "f" });
-            }
+      }
+      // 支持力 + 摩擦力：球的 showForces 或所在轨道/斜面的 showForces 均可开启
+      if (supportPlane && (ballShow || supportShow)) {
+        const { nx, ny, tx, ty, mu } = supportPlane;
+        const N = m * g * Math.abs(ny); // 支持力 ≈ mg·cosθ
+        forces.push({ fx: nx * N, fy: ny * N, color: FORCE_COLORS.N, label: "N" });
+        if (mu > 0) {
+          // 滑动摩擦沿轨道切线、与运动方向相反；不能把 x/y 分量分别乘 |tx|/|ty| 后缩水。
+          const vt = b.vx * tx + b.vy * ty;
+          if (Math.abs(vt) > 1e-6) {
+            const sgn = Math.sign(vt);
+            const fMag = mu * N;
+            forces.push({ fx: -sgn * tx * fMag, fy: -sgn * ty * fMag, color: FORCE_COLORS.f, label: "f" });
           }
+        }
+      } else if (ballShow) {
+        // 地面支持力：静止在地面上的球也应显示与重力平衡的 N。
+        const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
+        const radius = el.props?.radius ?? 10;
+        if (b.landed && Math.abs(b.y + radius - groundY) < 2) {
+          forces.push({ fx: 0, fy: -m * g, color: FORCE_COLORS.N, label: "N" });
+        }
+      }
+      if (ballShow) {
+        // 空气阻力：与 kinematics.derivative 的两种模型保持一致。
+        // 线性：F = k·v（v 为 m/s）；恒力：F = F₀（N）。
+        const drag = Number.isFinite(this.scene.meta?.drag) ? this.scene.meta.drag : 0;
+        const dragType = this.scene.meta?.dragType === "constant" ? "constant" : "linear";
+        if (drag > 0 && speedPx > 1e-6) {
+          const dragForce = dragType === "constant" ? drag : drag * (speedPx / ppm);
+          forces.push({
+            fx: -(b.vx / speedPx) * dragForce,
+            fy: -(b.vy / speedPx) * dragForce,
+            color: FORCE_COLORS.D, label: "F阻",
+          });
         }
         // 张力：滑轮耦合的球
         const pu = this.scene.elements.find((e) => e.type === "pulley" && (e.props?.linkA === id || e.props?.linkB === id));
@@ -1213,12 +1270,12 @@ export class Editor {
         const along = dx * tx + dy * ty;
         const signed = dx * nx + dy * ny;
         if (Math.abs(along) <= (inc.props?.length ?? 320) / 2 && Math.abs(signed - r) < 6) {
-          return { nx, ny, tx, ty, mu: inc.props?.friction ?? 0 };
+          return { nx, ny, tx, ty, mu: inc.props?.friction ?? 0, el: inc };
         }
       } else if (inc.type === "smoothTrack") {
         const dx = b.x - inc.x, dy = b.y - inc.y;
         if (Math.abs(dx) <= (inc.props?.length ?? 300) / 2 && Math.abs(dy + r) < 8) {
-          return { nx: 0, ny: -1, tx: 1, ty: 0, mu: inc.props?.friction ?? 0 };
+          return { nx: 0, ny: -1, tx: 1, ty: 0, mu: inc.props?.friction ?? 0, el: inc };
         }
       }
     }

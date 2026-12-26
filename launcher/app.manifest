@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="ClassLabPhysics.NativeHost" type="win32" />
+    <assemblyIdentity version="1.0.1.0" processorArchitecture="amd64" name="ClassLabPhysics.NativeHost" type="win32" />
   <description>ClassLab·Physics 物理实验室</description>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
