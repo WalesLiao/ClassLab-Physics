@@ -300,14 +300,15 @@ export function polygonGlassPath({ x0, y0, dx, dy, verts, n }) {
  * 从玻璃射向空气若 sin r > 1 则发生全反射（不增加折射次数，继续在玻璃内走）；
  * maxRefractions 由光源的「最大折射次数」属性给定（每进入/离开一次玻璃界面计一次）。
  *
- * @param {{x0:number,y0:number,dx:number,dy:number,blocks:Array<{id:string,verts:Array,n:number}>,maxRefractions:number}} opt
- * @returns {{points:Array<{x:number,y:number}>,refractions:Array,reflectionCount:number,refractionCount:number}}
+ * @param {{x0:number,y0:number,dx:number,dy:number,blocks:Array<{id:string,verts:Array,n:number}>,maxRefractions:number,maxReflections?:number}} opt
+ * @returns {{points:Array<{x:number,y:number}>,refractions:Array,reflectionCount:number,refractionCount:number,reflectedRays:Array<Array<{x:number,y:number}>>}}
  */
-export function traceGlassSystem({ x0, y0, dx, dy, blocks = [], maxRefractions = 8 }) {
+export function traceGlassSystem({ x0, y0, dx, dy, blocks = [], maxRefractions = 8, maxReflections = 0 }) {
   const len = Math.hypot(dx, dy) || 1;
   dx /= len;
   dy /= len;
   const maxRefr = Math.max(1, Math.min(100, Math.floor(Number.isFinite(maxRefractions) ? maxRefractions : 8)));
+  const maxRefl = Math.max(0, Math.min(100, Math.floor(Number.isFinite(maxReflections) ? maxReflections : 0)));
   const FAR = 560;
 
   // 预计算每个玻璃砖各边的外法线（取决于多边形内部；支持任意旋转/非凸多边形）
@@ -326,7 +327,7 @@ export function traceGlassSystem({ x0, y0, dx, dy, blocks = [], maxRefractions =
     return { id: b.id, n: Number.isFinite(b.n) ? b.n : 1.5, verts, edges };
   });
   if (!prepared.length) {
-    return { points: [{ x: x0, y: y0 }, { x: x0 + dx * FAR, y: y0 + dy * FAR }], refractions: [], reflectionCount: 0, refractionCount: 0 };
+    return { points: [{ x: x0, y: y0 }, { x: x0 + dx * FAR, y: y0 + dy * FAR }], refractions: [], reflectionCount: 0, refractionCount: 0, reflectedRays: [] };
   }
 
   const intersectEdges = (ox, oy, rx, ry, edges, minT = 1e-7) => {
@@ -351,6 +352,42 @@ export function traceGlassSystem({ x0, y0, dx, dy, blocks = [], maxRefractions =
     if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1e-3) points.push({ x: p.x, y: p.y });
   };
   const refractions = [];
+  const reflectedRays = [];
+
+  // 从一次反射点开始，按纯镜面反射继续追踪；extra 表示还能再反射几次。
+  // 第 1 次反射由主光路在界面上产生，因此额外反射上限是 maxRefl - 1。
+  const traceMirror = (sx, sy, dx0, dy0, startInsideIndex, extra) => {
+    const n0 = Math.hypot(dx0, dy0) || 1;
+    let mvx = dx0 / n0, mvy = dy0 / n0;
+    let mx = sx + mvx * 1e-4, my = sy + mvy * 1e-4;
+    const pts = [{ x: sx, y: sy }];
+    let used = 0;
+    let guard = 0;
+    while (guard++ < Math.max(16, extra * 4 + 16)) {
+      let hit = null;
+      if (startInsideIndex < 0) {
+        for (let bi = 0; bi < prepared.length; bi++) {
+          const h = intersectEdges(mx, my, mvx, mvy, prepared[bi].edges);
+          if (h && (!hit || h.t < hit.t)) hit = h;
+        }
+      } else {
+        hit = intersectEdges(mx, my, mvx, mvy, prepared[startInsideIndex].edges);
+      }
+      if (!hit) {
+        pts.push({ x: mx + mvx * FAR, y: my + mvy * FAR });
+        break;
+      }
+      pts.push({ x: hit.x, y: hit.y });
+      if (used >= extra) break;
+      const dot = mvx * hit.nx + mvy * hit.ny;
+      mvx -= 2 * dot * hit.nx;
+      mvy -= 2 * dot * hit.ny;
+      used++;
+      mx = hit.x + mvx * 1e-4;
+      my = hit.y + mvy * 1e-4;
+    }
+    if (pts.length > 1) reflectedRays.push(pts);
+  };
 
   let inside = -1; // 当前所在的玻璃砖下标（-1 = 空气中）
   for (let i = 0; i < prepared.length; i++) {
@@ -399,6 +436,10 @@ export function traceGlassSystem({ x0, y0, dx, dy, blocks = [], maxRefractions =
         inDir: { x: nd.x, y: nd.y },
         outDir: { x: nd.x, y: nd.y },
       });
+      if (maxRefl > 0) {
+        const dot = vx * hit.nx + vy * hit.ny;
+        traceMirror(hit.x, hit.y, vx - 2 * dot * hit.nx, vy - 2 * dot * hit.ny, -1, maxRefl - 1);
+      }
       cx = hit.x; cy = hit.y; vx = nd.x; vy = nd.y; inside = hitBi;
       if (count >= maxRefr) break;
     } else {
@@ -436,11 +477,15 @@ export function traceGlassSystem({ x0, y0, dx, dy, blocks = [], maxRefractions =
         inDir: { x: nd.x, y: nd.y },
         outDir: { x: nd.x, y: nd.y },
       });
+      if (maxRefl > 0) {
+        const dot = vx * Nout.x + vy * Nout.y;
+        traceMirror(hit.x, hit.y, vx - 2 * dot * Nout.x, vy - 2 * dot * Nout.y, inside, maxRefl - 1);
+      }
       cx = hit.x; cy = hit.y; vx = nd.x; vy = nd.y; inside = -1;
       if (count >= maxRefr) break;
     }
   }
-  return { points, refractions, reflectionCount, refractionCount: count };
+  return { points, refractions, reflectionCount, refractionCount: count, reflectedRays };
 }
 
 /**

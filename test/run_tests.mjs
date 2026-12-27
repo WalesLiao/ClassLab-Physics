@@ -725,6 +725,27 @@ test("双缝实验的两个光源各自产生干涉条纹", () => {
   assert(r.readings.some((x) => x.id === "LS2"), "多光源读数应包含第二个光源的读数");
 });
 
+test("反射光默认打开，可关闭；最大反射次数可单独设置", () => {
+  const s = buildPreset("glassRefraction");
+  const laser = s.elements.find((e) => e.type === "laser");
+  assert(laser.props.showReflections === true, "激光光源默认应显示反射光");
+  assert(laser.props.maxReflections === 3, "激光光源默认最大反射次数应为 3");
+  const on = stepSimulation(s, createRuntime(s), { dt: 0, paused: false });
+  const onSrc = on.optics.sources[0];
+  assert(onSrc.reflections.length > 0, "默认应生成反射光路");
+  const points = (r) => r.optics.sources[0].reflections.reduce((n, p) => n + p.length, 0);
+  const one = points(on);
+  laser.props.maxReflections = 1;
+  const less = stepSimulation(s, createRuntime(s), { dt: 0, paused: false });
+  const onePointCount = points(less);
+  laser.props.maxReflections = 3;
+  laser.props.showReflections = false;
+  const off = stepSimulation(s, createRuntime(s), { dt: 0, paused: false });
+  assert(off.optics.sources[0].reflections.length === 0, "关闭显示反射光后不应生成反射光路");
+  assert(onSrc.reflections.length === 2, "默认一次入/出界面都应产生反射光");
+  assert(onePointCount < one, "最大反射次数=1 时应比默认 3 次更短");
+});
+
 /* ------------------------------------------------------------------ *
  * 汇总
  * ------------------------------------------------------------------ */

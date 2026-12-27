@@ -730,11 +730,14 @@ function fieldsFor(el) {
     f.push({ key: "length", label: "传送带长度", unit: "px", min: 60, max: 2000, step: 10 });
     f.push({ key: "speed", label: "运行速度", unit: "px/s", min: -1000, max: 1000, step: 10 });
     f.push({ key: "height", label: "高度", unit: "px", min: 4, max: 80, step: 1 });
+    f.push({ key: "friction", label: "动摩擦因数 μ", unit: "", min: 0.01, max: 2, step: 0.05 });
+    f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "circularTrack") {
     f.push({ key: "radius", label: "半径", unit: "px", min: 20, max: 600, step: 5 });
     f.push({ key: "arcStart", label: "起始角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "arcEnd", label: "结束角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
+    f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "rope" || el.type === "rod") {
     f.push({ key: "length", label: "长度", unit: "m", min: 0.1, max: 10, step: 0.1 });
     f.push({ key: "target", label: "连接到", unit: "", connect: ["", ...connectableIds()] });
@@ -752,6 +755,8 @@ function fieldsFor(el) {
     f.push({ key: "wavelength", label: "光质（波长 λ）", unit: "nm", min: 380, max: 750, step: 5 });
     // 老师 2026-12-19 晚：多次折射 —— 光源最大折射次数（每穿过一个玻璃界面计一次）
     f.push({ key: "maxRefractions", label: "最大折射次数", unit: "次", min: 1, max: 20, step: 1 });
+    f.push({ key: "showReflections", label: "显示反射光", unit: "", bool: true });
+    f.push({ key: "maxReflections", label: "最大反射次数", unit: "次", min: 1, max: 20, step: 1 });
   } else if (el.type === "glassBlock") {
     // 老师 2026-12-19 晚：删除半圆玻璃砖；保留 矩形/三角形/梯形/五边形/圆形/自定义
     f.push({ key: "shape", label: "形状", unit: "", select: ["矩形", "三角形", "梯形", "五边形", "圆形", "自定义"] });
@@ -1721,7 +1726,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.0.1";
+const APP_VERSION = "1.1.0";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2022,7 +2027,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.0.1-hd2";
+  img.src = "assets/logo.ico?v=1.1.0-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2488,7 +2493,7 @@ const TUTORIAL_FUNCTIONS = [
   { key: "__zoom", title: "缩放与视图", text: "顶部「− 83% ＋」控制画布缩放；视图菜单可「适应窗口」、放大、缩小、全屏。\n空格按住临时漫游，鼠标拖动平移画布；Ctrl+滚轮平移。\n快捷键可在 设置 → 首选项 → 快捷键 修改。" },
   { key: "__run", title: "运行、暂停与复位", text: "顶部「继续/暂停」控制仿真；「复位」回到初始状态。\n光学实验默认暂停，光源起初不发光，点继续后才亮。\n可调倍速 0.25×~4×；暂停快捷键可在首选项修改。" },
   { key: "__record", title: "读数与记录", text: "右侧「读数」实时显示电压/电流/速度/角度等；「记录」表格可采样并导出 CSV。\n图表元件显示速度-时间、加速度-力、电压-电流、摆角-时间等曲线和拟合直线。" },
-  { key: "__prefs", title: "设置与首选项", text: "「设置」菜单含教程、首选项、关于 ClassLab·Physics。\n首选项可修改系统默认（重力、空气阻力、比例尺）、启动时首页、每个可放置元件的默认性质以及快捷键；保存后对之后新建的元件/画布生效。\n关于 ClassLab·Physics 采用目录式页面，展示软件信息、用户协议、开源许可与致谢、项目仓库和检查更新。" },
+  { key: "__prefs", title: "设置与首选项", text: "「设置」菜单含教程、首选项、关于 ClassLab·Physics。\n首选项可修改系统默认（重力、空气阻力、比例尺）、启动时首页、每个可放置元件的默认性质以及快捷键；保存后对之后新建的元件/画布生效。\n新增的「显示反射光 / 最大反射次数」和传送带「动摩擦因数 μ」也可在首选项中设为新元件的默认值。\n关于 ClassLab·Physics 采用目录式页面，展示软件信息、用户协议、开源许可与致谢、项目仓库和检查更新。" },
 ];
 
 // 教程「元件」页只覆盖调色板里可放置的元件；说明全部用中文性质名。
@@ -2504,12 +2509,12 @@ const ELEMENT_GUIDE = {
   capacitor: "电容器：电容（F）、初始电压（V），可充放电，用于 RC 暂态实验。",
   ball: "运动小球：质量、初速度、抛射角、半径、弹性、参与碰撞、轨迹颜色、显示受力示意图。",
   ground: "地面：长度可调、默认铺满画布；用于承接下落小球/重物。",
-  conveyor: "传送带：长度、速度、高度；小球落在上面受摩擦带动。",
+  conveyor: "传送带：长度、速度、高度、动摩擦因数 μ（0.01~2，不可为 0）、显示受力示意图；小球落在上面时受动摩擦力（F=μN）带动，相对滑动时显示摩擦力箭头。",
   track: "滑轨：轨道长度、倾角（0~360°）、摩擦系数、轨道厚度、显示受力示意图；0° 即水平轨，其余角度是斜面。",
-  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数；约束小球做圆周运动。",
+  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数、显示受力示意图；约束小球做圆周运动，显示指向圆心的支持力与切向摩擦力。",
   rope: "轻绳：长度、连接到目标球、显示受力示意图；不可伸长但可松弛。",
   rod: "轻杆：长度、连接到目标球、显示受力示意图；刚性，不可拉长也不可收缩。",
-  laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）。",
+  laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）、显示反射光（默认打开）、最大反射次数（默认 3 次）。反射光以较细的同色光束显示，折射光仍按原规则绘制。",
   glassBlock: "玻璃砖：宽、高、折射率、形状（矩形/三角形/梯形/五边形/圆形/自定义）、旋转角等；可选标注折射角度。",
 };
 
@@ -2563,7 +2568,7 @@ const EXPERIMENT_TUTORIALS = {
   glassRefraction: [
     "打开「测量玻璃砖的折射率」实验，观察激光从玻璃砖斜面入射、折射、出射。",
     "读右侧数值并打开玻璃砖性质的「标注折射角度」：i 为入射角，r 为折射角，n = sin i / sin r。",
-    "调激光出射角/波长、玻璃砖形状/折射率看光路实时变化；可增加玻璃砖（需在空白画布重新放置），最大折射次数可调。",
+    "调激光出射角/波长、玻璃砖形状/折射率看光路实时变化；可增加玻璃砖（需在空白画布重新放置），最大折射次数、显示反射光与最大反射次数均可调。",
   ],
   doubleSlit: [
     "打开「用双缝干涉测光的波长」实验，观察激光、双缝、遮光筒、毛玻璃屏和右侧放大光屏。",
@@ -3039,7 +3044,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.0.1",
+  version: "1.1.0",
   buildPreset,
   defaultProps,
   records,

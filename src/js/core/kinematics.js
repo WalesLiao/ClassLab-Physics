@@ -172,6 +172,8 @@ export function buildWorld(scene) {
       x1: e.x + (e.props?.length ?? 320) / 2,
       y: e.y,
       speed: Number.isFinite(e.props?.speed) ? e.props.speed : 120, // px/s
+      // 动摩擦因数：按题意不可为 0；旧场景缺省时取 0.2，异常小值夹到 0.01。
+      friction: Math.max(0.01, Number.isFinite(e.props?.friction) ? e.props.friction : 0.2),
     }));
 
   // 斜面/滑轨：球在斜面上受重力分力下滑（光滑面）。
@@ -215,6 +217,7 @@ export function buildWorld(scene) {
       radius: e.props?.radius ?? 120,
       arcStart: ((e.props?.arcStart ?? 0) * Math.PI) / 180,
       arcEnd: ((e.props?.arcEnd ?? 360) * Math.PI) / 180,
+      friction: Math.max(0, Number.isFinite(e.props?.friction) ? e.props.friction : 0),
     }));
 
   // 斜槽（ramp，动量守恒实验的装置）：两段碰撞面
@@ -391,9 +394,12 @@ export function advance(scene, runtime, dt, opts = {}) {
           if (withinX && onTop) {
             onConveyor = true;
             conveyorTop = topY;
-            // 一阶趋近皮带速度（瞬间同步会视觉跳变）
-            const rate = Math.min(1, 10 * h);
-            rt.state.vx += (cv.speed - rt.state.vx) * rate;
+            // 动摩擦带动：相对皮带滑动时 a=μg，方向沿皮带相对运动方向；
+            // 当相对速度在一个子步内能被摩擦力减到 0 时，与皮带共速。
+            const rel = cv.speed - rt.state.vx;
+            const maxDv = cv.friction * gPx * h;
+            if (Math.abs(rel) <= maxDv) rt.state.vx = cv.speed;
+            else rt.state.vx += Math.sign(rel) * maxDv;
             rt.landed = false;
             break;
           }
@@ -578,6 +584,21 @@ export function advance(scene, runtime, dt, opts = {}) {
           rt.state.y = tr.y + uy * target;
           rt.state.vx -= vn * ux;
           rt.state.vy -= vn * uy;
+          // 圆形滑轨的摩擦：切向摩擦力 f=μN，N 由法向向心方程给出。
+          if (tr.friction > 0) {
+            const mass = b.params.mass > 0 ? b.params.mass : 1;
+            const v2 = rt.state.vx * rt.state.vx + rt.state.vy * rt.state.vy;
+            const N = mass * (v2 / (ppm * dist) + world.phys.g * uy);
+            const tx = -uy, ty = ux;
+            const vt = rt.state.vx * tx + rt.state.vy * ty;
+            const dvMax = tr.friction * Math.abs(N) / mass * ppm * h;
+            if (Math.abs(vt) > 1e-9 && dvMax > 0) {
+              const dec = Math.min(Math.abs(vt), dvMax);
+              const sgn = Math.sign(vt);
+              rt.state.vx -= sgn * dec * tx;
+              rt.state.vy -= sgn * dec * ty;
+            }
+          }
           rt.landed = false;
         }
       }

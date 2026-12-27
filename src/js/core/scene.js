@@ -221,7 +221,8 @@ const DEFAULT_PROPS = Object.freeze({
   pendulumBob: { length: 1, angle: 10, radius: 12, mass: 0.2, color: "#ff8fa3", traceColor: "", showForces: false },
   protractor: { radius: 120 },
   // 传送带：速度正负表示方向，单位 px/s
-  conveyor: { length: 320, speed: 120, height: 14 },
+  // 传送带动摩擦因数：物理上不允许为 0（最小 0.01），默认 0.2。
+  conveyor: { length: 320, speed: 120, height: 14, friction: 0.2, showForces: false },
   // 平滑轨：水平轨道（可旋转），length 单位 px，friction 摩擦系数
   smoothTrack: { length: 300, friction: 0, thickness: 8, showForces: false },
   // 斜面：angle 倾角（度），length 斜边长度（px），friction 摩擦系数
@@ -231,7 +232,7 @@ const DEFAULT_PROPS = Object.freeze({
   track: { length: 320, angle: 0, friction: 0, thickness: 10, showForces: false },
   // 圆形滑轨：一个元件带 radius/arcStart/arcEnd 参数（老师确认：不是四个元件）
   // arcStart/arcEnd 是角度（度），从水平向右起算，顺时针为正
-  circularTrack: { radius: 120, arcStart: 0, arcEnd: 360, thickness: 8, friction: 0 },
+  circularTrack: { radius: 120, arcStart: 0, arcEnd: 360, thickness: 8, friction: 0, showForces: false },
   // 轻绳 / 轻杆：连接元件
   // target：连接目标的元件 id（球或结点）；空串=连最近的球（默认，兼容旧场景）。
   // 老师 2026-12-18：参考电学端子做"结点"连接装置，且要能拆除。
@@ -251,7 +252,7 @@ const DEFAULT_PROPS = Object.freeze({
   weight: { mass: 0.2, size: 26 },
   // ---- 光学（老师 2026-12-19 恢复）----
   // 激光光源：出射角、光质（波长 nm）、最大折射次数（多次折射的上限，老师 2026-12-19 晚）
-  laser: { angle: 0, wavelength: 633, maxRefractions: 5 },
+  laser: { angle: 0, wavelength: 633, maxRefractions: 5, maxReflections: 3, showReflections: true },
   // 玻璃砖：宽高、折射率、是否标注折射角；形状预设（矩形/三角形/梯形/五边形/圆形/自定义）
   // angle 旋转角（度）；圆形还可用 arcStart/arcEnd（度，0=向右，顺时针）调扇形开角（类似圆轨道）
   // poly 是自定义多边形顶点（相对玻璃砖中心），用户画好之后存这里
@@ -482,6 +483,8 @@ function mergeProps(type, raw, warnings, id) {
     else if (typeof def === "string") base[k] = String(v);
     else base[k] = v;
   }
+  // 传送带动摩擦因数不可为 0（旧文件可能没有/为 0）。
+  if (type === "conveyor") base.friction = Math.max(0.01, Number.isFinite(base.friction) ? base.friction : 0.2);
   return base;
 }
 

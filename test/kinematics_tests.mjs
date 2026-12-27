@@ -491,6 +491,32 @@ test("恒力空气阻力按 F₀ 生效，不被误当成线性阻力", () => {
   near(rt.get("b1").state.vx / PPM, 9, 0.05, "0.5s 时水平速度（m/s）");
 });
 
+test("传送带动摩擦按 μg 加速，且 μ 不可为 0", () => {
+  const make = (mu) => {
+    const s = newScene("传送带");
+    s.meta = { g: G, drag: 0, pixelsPerMeter: PPM };
+    s.canvas = { width: 1280, height: 720, background: "#0f1620" };
+    s.elements = [
+      {
+        id: "cv1", type: "conveyor", x: 400, y: 300, rot: 0, label: "cv1",
+        props: { ...defaultProps("conveyor"), length: 320, speed: 300, height: 14, friction: mu },
+        terminals: [], style: {},
+      },
+      {
+        id: "b1", type: "ball", x: 300, y: 283, rot: 0, label: "b1",
+        props: { ...defaultProps("ball"), v0: 0, angle: 0, radius: 10, mass: 1 },
+        terminals: [], style: {},
+      },
+    ];
+    return s;
+  };
+  const slow = simulate(make(0.5), 0.1);
+  near(slow.state.vx / PPM, 0.49, 0.04, "μ=0.5 时 0.1s 速度（m/s）");
+  const fast = simulate(make(1), 0.1);
+  assert(fast.state.vx > slow.state.vx, "更大动摩擦因数应更快被皮带带动");
+  assert(buildWorld(make(0)).conveyors[0].friction >= 0.01, "动摩擦因数不得为 0（最小 0.01）");
+});
+
 /* ------------------------------------------------------------------ *
  * 汇总
  * ------------------------------------------------------------------ */

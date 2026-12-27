@@ -296,7 +296,7 @@ function solveOptics(scene, opts = {}) {
       : (scene.meta?.lambda ?? DEFAULT_LAMBDA);
     const source = {
       id: laser.id, lambda,
-      rays: [], refractions: [], refraction: null, fringes: null,
+      rays: [], reflections: [], refractions: [], refraction: null, fringes: null,
       refractionCount: 0, reflectionCount: 0,
     };
 
@@ -312,11 +312,16 @@ function solveOptics(scene, opts = {}) {
       const maxRefractions = Number.isFinite(laser.props?.maxRefractions)
         ? Math.max(1, Math.round(laser.props.maxRefractions))
         : 8;
+      const showReflections = laser.props?.showReflections !== false;
+      const maxReflections = showReflections
+        ? Math.max(0, Math.min(20, Math.round(Number.isFinite(laser.props?.maxReflections) ? laser.props.maxReflections : 3)))
+        : 0;
       const trace = traceGlassSystem({
         x0: origin.x, y0: origin.y, dx: dir.dx, dy: dir.dy,
-        blocks, maxRefractions,
+        blocks, maxRefractions, maxReflections,
       });
       source.rays.push(trace.points);
+      source.reflections = trace.reflectedRays || [];
       source.refractions = trace.refractions.map((rf) => ({ ...rf, sourceId: laser.id, lambda }));
       source.refractionCount = trace.refractionCount;
       source.reflectionCount = trace.reflectionCount;
