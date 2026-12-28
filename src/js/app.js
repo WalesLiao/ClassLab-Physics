@@ -106,7 +106,8 @@ function drawPaletteIcon(cv, type) {
   const k = small.has(type) ? 0.055 : 0.3;
 
   ctx.save();
-  ctx.translate(17, 9);
+  const quarterCircle = type === "circularTrack";
+  ctx.translate(quarterCircle ? 20 : 17, quarterCircle ? 14 : 9);
   ctx.scale(k, k);
   const stub = {
     id: "stub",
@@ -124,6 +125,14 @@ function drawPaletteIcon(cv, type) {
   };
   if (type === "lamp") stub.props.uNom = 3;
   if (type === "tape") stub.label = "";
+  // 调色板里圆形滑轨用小尺寸四分之一圆弧，而不是把半径 120 的整圆塞进 34×18。
+  if (type === "circularTrack") {
+    stub._previewNoNodes = true;
+    stub.props.radius = 40;
+    stub.props.thickness = 10;
+    stub.props.arcStart = 180;
+    stub.props.arcEnd = 270;
+  }
   drawElement(ctx, stub, {
     live: { v: type === "lamp" ? 2.4 : 0, i: 0 },
     viewScale: 1,
@@ -1024,10 +1033,11 @@ function renderField(el, spec) {
     const sel = document.createElement("select");
     sel.className = "select";
     for (const opt of spec.select) {
+      const [value, text] = Array.isArray(opt) ? [String(opt[0]), String(opt[1])] : [String(opt), String(opt)];
       const o = document.createElement("option");
-      o.value = opt;
-      o.textContent = opt;
-      if (el.props[spec.key] === opt) o.selected = true;
+      o.value = value;
+      o.textContent = text;
+      if (String(el.props[spec.key]) === value) o.selected = true;
       sel.appendChild(o);
     }
     sel.addEventListener("change", () => {
@@ -1047,6 +1057,10 @@ function renderField(el, spec) {
           renderInspector();
           schedulePanelRefresh();
         }
+      }
+      // 光学线型改了要立刻让求解结果与当前光路重绘生效（尤其是暂停时改完再继续）。
+      if (el.type === "laser" && (spec.key === "refractionLineStyle" || spec.key === "reflectionLineStyle")) {
+        editor.resetSimulation();
       }
     });
     row.appendChild(sel);
@@ -1733,7 +1747,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.2.1";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2034,7 +2048,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.2.0-hd2";
+  img.src = "assets/logo.ico?v=1.2.1-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2517,8 +2531,8 @@ const ELEMENT_GUIDE = {
   ball: "运动小球：质量、初速度、抛射角、半径、弹性、参与碰撞、轨迹颜色、显示受力示意图。",
   ground: "地面：长度可调、默认铺满画布；用于承接下落小球/重物。",
   conveyor: "传送带：长度、速度、高度、倾角（0~360°）、动摩擦因数 μ（0.01~2，不可为 0）、显示受力示意图；可倾斜并与滑轨平滑衔接；相对滑动时受 F=μN 带动，示意图显示 N 与 f。",
-  track: "滑轨：轨道长度、倾角（0~360°）、摩擦系数、弹性（0~1，默认 1）、轨道厚度、显示受力示意图；弹性 1 时与滑轨法向撞击能量不损失，连续滑行和相邻滑轨衔接按平滑约束处理。",
-  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数、弹性（默认 1）、显示受力示意图；小球可在圆环内外两侧运动，分别显示指向圆心或背离圆心的支持力与切向摩擦。",
+  track: "滑轨：轨道长度、倾角（0~360°）、摩擦系数、弹性（0~1，默认 0）、轨道厚度、显示受力示意图；弹性 1 时与滑轨法向撞击能量不损失，连续滑行和端点结点衔接按平滑约束处理。",
+  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数、弹性（默认 0）、显示受力示意图；小球可在圆环内外两侧运动，支持力分别指向圆心或背离圆心；弧段及缩略图与碰撞范围一致。",
   rope: "轻绳：长度、连接到目标球、显示受力示意图；不可伸长但可松弛。",
   rod: "轻杆：长度、连接到目标球、显示受力示意图；刚性，不可拉长也不可收缩。",
   laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）、显示反射光（默认打开）、最大反射次数（默认 3 次）、折射光线型、反射光线型（实线/虚线/点线/点划线）。反射光默认细虚线，折射光默认实线。",
@@ -3051,7 +3065,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.2.0",
+  version: "1.2.1",
   buildPreset,
   defaultProps,
   records,

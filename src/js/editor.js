@@ -34,6 +34,7 @@ import { stepSimulation, createRuntime, detectDomain } from "./core/sim.js";
 import { History, cloneScene } from "./core/history.js";
 import { getPreferences, matchesShortcut } from "./core/prefs.js";
 import { wavelengthColor } from "./core/optics.js";
+import { normalizeArcRange } from "./core/geometry.js";
 
 const HIT_PAD = 22; // 端子命中半径（屏幕 CSS px）
 const GRID = 20; // 世界坐标网格间距
@@ -1103,27 +1104,23 @@ export class Editor {
       if (!el) continue;
       const ballShow = !!el.props?.showForces;
       const supportPlane = this._supportPlaneFor(b, el);
-      const supportShow = !!supportPlane?.el?.props?.showForces;
-      // 轨道/传送带自己的“显示受力示意图”与小球开关等价：都应展示完整受力图，
-      // 而不只是接触力；这样老师只打开滑轨开关时也能看到 G/N/f/T/F阻。
-      const fullForceShow = ballShow || supportShow;
       // 连接到本球的绳/杆（没连接的不参与）
       const connectors = this.scene.elements.filter(
         (c) => (c.type === "rope" || c.type === "rod") &&
           c.props?.target === id && c.props?.__detached !== true,
       );
       const anyConnShow = connectors.some((c) => c.props?.showForces);
-      if (!ballShow && !anyConnShow && !supportShow) continue;
+      if (!ballShow && !anyConnShow) continue;
       const m = el.props?.mass ?? 1;
       const x = b.x, y = b.y;
       const forces = [];
       const speedPx = Math.hypot(b.vx, b.vy);
-      if (fullForceShow) {
+      if (ballShow) {
         // 重力
         forces.push({ fx: 0, fy: m * g, color: FORCE_COLORS.G, label: "G" });
       }
       // 支持力 + 摩擦力：球的 showForces 或所在轨道/斜面的 showForces 均可开启
-      if (supportPlane && fullForceShow) {
+      if (supportPlane && ballShow) {
         const { nx, ny, tx, ty, mu } = supportPlane;
         const N = Number.isFinite(supportPlane.normalForce)
           ? supportPlane.normalForce
@@ -1151,7 +1148,7 @@ export class Editor {
             }
           }
         }
-      } else if (fullForceShow) {
+      } else if (ballShow) {
         // 地面支持力：静止在地面上的球也应显示与重力平衡的 N。
         const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
         const radius = el.props?.radius ?? 10;
@@ -1159,7 +1156,7 @@ export class Editor {
           forces.push({ fx: 0, fy: -m * g, color: FORCE_COLORS.N, label: "N" });
         }
       }
-      if (fullForceShow) {
+      if (ballShow) {
         // 空气阻力：与 kinematics.derivative 的两种模型保持一致。
         // 线性：F = k·v（v 为 m/s）；恒力：F = F₀（N）。
         const drag = Number.isFinite(this.scene.meta?.drag) ? this.scene.meta.drag : 0;
@@ -1191,7 +1188,7 @@ export class Editor {
       }
       // ---- 连接体作用力：绳张力 T、杆约束力 F杆 ----
       for (const c of connectors) {
-        if (!fullForceShow && !c.props?.showForces) continue;
+        if (!ballShow && !c.props?.showForces) continue;
         const dx = b.x - c.x, dy = b.y - c.y;
         const dist = Math.hypot(dx, dy) || 1e-6;
         const ux = dx / dist, uy = dy / dist; // 从锚点指向球（向外）
@@ -1215,6 +1212,50 @@ export class Editor {
         }
       }
       for (const f of forces) arrow(x, y, f.fx, f.fy, f.color, f.label);
+    }
+
+    // 轨道/传送带自己的受力图：研究对象是它们本身，而不是小球的等价副本。
+    // 把小球对表面的反作用力（N′、f′）平移到表面的几何中心（轨道中心/圆心等）绘制。
+    const reactions = new Map();
+    for (const [id, b] of bodies) {
+      const ball = this.scene.elements.find((e) => e.id === id);
+      if (!ball) continue;
+      const sp = this._supportPlaneFor(b, ball);
+      const surf = sp?.el;
+      if (!sp || !surf || !surf.props?.showForces) continue;
+      const rec = reactions.get(surf.id) || { nx: 0, ny: 0, fx: 0, fy: 0 };
+      const m = ball.props?.mass ?? 1;
+      const { nx, ny, tx, ty, mu } = sp;
+      const N = Number.isFinite(sp.normalForce) ? sp.normalForce : m * g * Math.abs(ny);
+      rec.nx -= nx * N;
+      rec.ny -= ny * N;
+      if (mu > 0) {
+        let ffx = 0, ffy = 0;
+        if (sp.kind === "conveyor") {
+          const vt = b.vx * tx + b.vy * ty;
+          const rel = (sp.beltSpeed ?? 0) - vt;
+          if (Math.abs(rel) > 1e-6) {
+            ffx = Math.sign(rel) * mu * Math.abs(N) * tx;
+            ffy = Math.sign(rel) * mu * Math.abs(N) * ty;
+          }
+        } else {
+          const vt = b.vx * tx + b.vy * ty;
+          if (Math.abs(vt) > 1e-6) {
+            ffx = -Math.sign(vt) * mu * Math.abs(N) * tx;
+            ffy = -Math.sign(vt) * mu * Math.abs(N) * ty;
+          }
+        }
+        // 小球受到的摩擦取反，才是小球对轨道/传送带的作用力。
+        rec.fx -= ffx;
+        rec.fy -= ffy;
+      }
+      reactions.set(surf.id, rec);
+    }
+    for (const [sid, rec] of reactions) {
+      const surf = this.scene.elements.find((e) => e.id === sid);
+      if (!surf) continue;
+      arrow(surf.x, surf.y, rec.nx, rec.ny, FORCE_COLORS.N, "N′");
+      arrow(surf.x, surf.y, rec.fx, rec.fy, FORCE_COLORS.f, "f′");
     }
     ctx.restore();
   }
@@ -1359,11 +1400,8 @@ export class Editor {
         let ang = Math.atan2(dy, dx);
         if (ang < 0) ang += Math.PI * 2;
         // 与 kinematics.js 一致：不把 360° 取模成 0°（否则整圆会变成零长度弧）。
-        let a0 = ((inc.props?.arcStart ?? 0) * Math.PI) / 180;
-        let a1 = ((inc.props?.arcEnd ?? 360) * Math.PI) / 180;
-        if (a0 < 0) a0 += Math.PI * 2;
-        if (a1 < 0) a1 += Math.PI * 2;
-        const inArc = a1 < a0 ? (ang >= a0 || ang <= a1) : (ang >= a0 && ang <= a1);
+        const arc = normalizeArcRange(inc.props?.arcStart ?? 0, inc.props?.arcEnd ?? 360);
+        const inArc = arc.full || (ang >= arc.start && ang <= arc.end);
         const radius = inc.props?.radius ?? 120;
         const innerHit = Math.abs(dist - (radius - r)) < 8;
         const outerHit = Math.abs(dist - (radius + r)) < 8;

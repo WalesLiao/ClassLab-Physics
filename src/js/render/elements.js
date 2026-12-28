@@ -11,6 +11,7 @@
  */
 
 import { wavelengthColor, glassPolygon } from "../core/optics.js";
+import { normalizeArcRange } from "../core/geometry.js";
 
 // 端子到中心的水平距离（与 editor/presets 里的 defaultTerminals 一致）。
 // 端子要贴符号边缘：符号半宽 18（圆件半径 13~16），端子 22 左右。
@@ -1276,7 +1277,22 @@ function drawConveyor(ctx, el, live) {
     ctx.lineWidth = 2.5;
     ctx.stroke();
   }
+  if (!el._previewNoNodes) {
+    drawRailNode(ctx, -half, -h / 2);
+    drawRailNode(ctx, half, -h / 2);
+  }
   ctx.restore();
+}
+
+/** 滑轨/传送带端点结点：相邻端点可通过物理接缝平滑衔接。 */
+function drawRailNode(ctx, x, y) {
+  ctx.beginPath();
+  ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = "#e8f3ff";
+  ctx.fill();
+  ctx.strokeStyle = "#3fa9f5";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 }
 
 /* ------------------------------------------------------------------ *
@@ -1305,6 +1321,10 @@ function drawSmoothTrack(ctx, el) {
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.lineCap = "butt";
+  if (!el._previewNoNodes) {
+    drawRailNode(ctx, -half, 0);
+    drawRailNode(ctx, half, 0);
+  }
 }
 
 /**
@@ -1364,6 +1384,10 @@ function drawIncline(ctx, el) {
   ctx.lineWidth = th;
   ctx.lineCap = "round";
   ctx.stroke();
+  if (!el._previewNoNodes) {
+    drawRailNode(ctx, left.x, left.y);
+    drawRailNode(ctx, right.x, right.y);
+  }
   ctx.lineCap = "butt";
 
   // 倾角标注弧
@@ -1451,14 +1475,17 @@ function drawPulley(ctx, el, o = {}) {
 function drawCircularTrack(ctx, el) {
   const p = el.props || {};
   const r = Number.isFinite(p.radius) ? p.radius : 120;
-  const a0 = ((Number.isFinite(p.arcStart) ? p.arcStart : 0) * Math.PI) / 180;
-  const a1 = ((Number.isFinite(p.arcEnd) ? p.arcEnd : 360) * Math.PI) / 180;
+  const arc = normalizeArcRange(p.arcStart, p.arcEnd);
   const th = Number.isFinite(p.thickness) ? p.thickness : 8;
   ctx.beginPath();
-  ctx.arc(0, 0, r, a0, a1, a1 < a0);
+  ctx.arc(0, 0, r, arc.start, arc.end, false);
   ctx.strokeStyle = "#8fb4d9";
   ctx.lineWidth = th;
   ctx.stroke();
+  if (!el._previewNoNodes) {
+    drawRailNode(ctx, Math.cos(arc.start) * r, Math.sin(arc.start) * r);
+    drawRailNode(ctx, Math.cos(arc.end) * r, Math.sin(arc.end) * r);
+  }
   // 圆心标记
   ctx.beginPath();
   ctx.arc(0, 0, 3, 0, Math.PI * 2);
@@ -2801,10 +2828,23 @@ export function elementBounds(el) {
   }
   // 圆形滑轨：必须按真实外径取包围盒，不能落入默认小元件边界（否则缩略图会裁掉圆环）。
   if (el.type === "circularTrack") {
-    const rad = (Number.isFinite(el.props?.radius) ? el.props.radius : 120)
+    const outer = (Number.isFinite(el.props?.radius) ? el.props.radius : 120)
       + (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) / 2 + 6;
-    const half = rad * k;
-    return { x: el.x - half, y: el.y - half, w: half * 2, h: half * 2 };
+    const arc = normalizeArcRange(el.props?.arcStart ?? 0, el.props?.arcEnd ?? 360);
+    const angles = [arc.start, arc.end];
+    for (const base of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+      for (let n = -2; n <= 2; n++) {
+        const a = base + n * Math.PI * 2;
+        if (a >= arc.start - 1e-9 && a <= arc.end + 1e-9) angles.push(a);
+      }
+    }
+    const xs = angles.map((a) => Math.cos(a) * outer);
+    const ys = angles.map((a) => Math.sin(a) * outer);
+    let minX = Math.min(...xs) * k, maxX = Math.max(...xs) * k;
+    let minY = Math.min(...ys) * k, maxY = Math.max(...ys) * k;
+    if (maxX - minX < 12 * k) { const m = (minX + maxX) / 2; minX = m - 6 * k; maxX = m + 6 * k; }
+    if (maxY - minY < 12 * k) { const m = (minY + maxY) / 2; minY = m - 6 * k; maxY = m + 6 * k; }
+    return { x: el.x + minX, y: el.y + minY, w: maxX - minX, h: maxY - minY };
   }
   // 绘制时元件被放大 SIZE 倍，半径 34 是未放大时的手感值
   const pad = 34 * SIZE * k;

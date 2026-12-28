@@ -1,12 +1,13 @@
 /**
- * 1.2.0 定向数值回归：滑轨弹性/接缝、倾斜传送带、圆形滑轨内外侧、光学线型默认值。
- * 运行：node test/v120_tests.mjs
+ * 1.2.1 定向数值回归：滑轨弹性/接缝、倾斜传送带、圆形滑轨内外侧/弧段、光学线型默认值。
+ * 运行：node test/v121_tests.mjs
  */
 import { buildWorld, advance } from "../src/js/core/kinematics.js";
 import { newScene, defaultProps } from "../src/js/core/scene.js";
 import { buildPreset } from "../src/js/presets.js";
 import { stepSimulation, createRuntime } from "../src/js/core/sim.js";
 import { elementBounds } from "../src/js/render/elements.js";
+import { normalizeArcRange } from "../src/js/core/geometry.js";
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -37,10 +38,10 @@ function runtime(scene) {
   return { w, rt };
 }
 
-console.log("\n── 1.2.0 属性默认值 ─────────────────────────────────");
-test("滑轨弹性默认 1，传送带默认水平，光学线型默认实线/虚线", () => {
+console.log("\n── 1.2.1 属性默认值 ─────────────────────────────────");
+test("滑轨弹性默认 0，传送带默认水平，光学线型默认实线/虚线", () => {
   for (const type of ["track", "incline", "smoothTrack", "circularTrack"]) {
-    assert(defaultProps(type).elasticity === 1, `${type} 弹性默认应为 1`);
+    assert(defaultProps(type).elasticity === 0, `${type} 弹性默认应为 0`);
   }
   assert(defaultProps("conveyor").angle === 0, "传送带默认倾角应为 0");
   assert(defaultProps("laser").refractionLineStyle === "solid", "折射光默认应为实线");
@@ -66,6 +67,24 @@ test("滑轨法向撞击：弹性 1 不损耗速度，弹性 0 贴合不反弹",
   near(e0.vy, 0, 0.1, "弹性 0 法向速度应清零");
 });
 
+test("track / smoothTrack 弹性 1 会真正多次反弹（不再被接触带锁住）", () => {
+  for (const type of ["track", "smoothTrack"]) {
+    const s = makeScene([
+      elem(type, "S1", 400, 400, { length: 300, rot: 0, angle: 0, friction: 0, elasticity: 1 }),
+      elem("ball", "b1", 400, 200, { v0: 0, angle: 0, mass: 1, radius: 10 }),
+    ]);
+    const { rt } = runtime(s);
+    let changes = 0, prevVy = 0;
+    for (let i = 0; i < 720; i++) {
+      advance(s, rt, 1 / 240, { substeps: 1 });
+      const vy = rt.get("b1").state.vy;
+      if (prevVy > 0 && vy < 0) changes++;
+      prevVy = vy;
+    }
+    assert(changes >= 2, `${type} 弹性 1 应多次反弹，实际法向换向 ${changes} 次`);
+  }
+});
+
 test("滑轨之间继续接触：保留速度大小改变切向，不按新碰撞弹回", () => {
   const s = makeScene([
     elem("track", "T1", 300, 293, { length: 200, friction: 0, elasticity: 1 }),
@@ -83,10 +102,29 @@ test("滑轨之间继续接触：保留速度大小改变切向，不按新碰�
     prev = cur;
   }
   const r = rt.get("b1");
-  assert(seen.includes("T1"), `应先在 T1 上：${seen}`);
-  assert(seen.includes("CV1"), `应平滑进入 CV1：${seen}`);
-  assert(seen.includes("T2"), `应平滑进入 T2：${seen}`);
+  const ids = new Set(seen.flatMap((s) => s.split("+")));
+  assert(ids.has("T1"), `应先在 T1 上：${seen}`);
+  assert(ids.has("CV1"), `应平滑进入 CV1：${seen}`);
+  assert(ids.has("T2"), `应平滑进入 T2：${seen}`);
   near(Math.hypot(r.state.vx, r.state.vy), 120, 0.5, "跨过 T1→CV1→T2 后速度大小");
+});
+
+test("端点结点：5px 间隙的相邻滑轨也平滑连接并保留速度", () => {
+  const s = makeScene([
+    elem("track", "T1", 300, 300, { length: 200, friction: 0, elasticity: 1 }),
+    elem("track", "T2", 505, 300, { length: 200, friction: 0, elasticity: 1 }),
+    elem("ball", "b1", 300, 290, { v0: 2, angle: 0, mass: 1, radius: 10 }),
+  ], { g: 0 });
+  const { rt } = runtime(s);
+  let seen = new Set();
+  for (let i = 0; i < 500; i++) {
+    advance(s, rt, 1 / 240, { substeps: 1 });
+    for (const id of rt.get("b1")._trackContacts || []) seen.add(id);
+  }
+  const r = rt.get("b1");
+  assert(seen.has("T1") && seen.has("T2"), `应通过端点结点从 T1 到 T2：${[...seen]}`);
+  near(Math.hypot(r.state.vx, r.state.vy), 120, 0.5, "跨间隙后的速度大小");
+  near(r.state.vy, 0, 0.5, "跨间隙后不应被弹飞");
 });
 
 console.log("\n── 倾斜传送带 ──────────────────────────────────────");
@@ -160,6 +198,36 @@ test("圆形滑轨边界覆盖整个圆环（缩略图不再被裁切）", () =>
   assert(Math.abs(b.x + b.w / 2 - 200) < 1e-6, "边界应围绕圆心");
 });
 
+test("圆弧负角/跨零/全圆规范化与绘制一致", () => {
+  const neg = normalizeArcRange(0, -180);
+  near(neg.start, 0, 1e-9, "负角 start");
+  near(neg.end, Math.PI, 1e-9, "arcEnd=-180 应等价于 +180");
+  const wrap = normalizeArcRange(350, 10);
+  near(wrap.start, (350 * Math.PI) / 180, 1e-9);
+  near(wrap.end, (370 * Math.PI) / 180, 1e-9);
+  assert(normalizeArcRange(0, 360).full, "0→360 应为全圆");
+});
+
+test("下半圆：空白上半区不再碰撞，下半弧仍正常约束", () => {
+  const make = (by) => makeScene([
+    elem("circularTrack", "C1", 400, 300, { radius: 120, arcStart: 0, arcEnd: 180, elasticity: 0 }),
+    elem("ball", "b1", 400, by, { v0: 0, angle: 0, mass: 1, radius: 10 }),
+  ], { g: 0 });
+  const top = runtime(make(170));
+  advance(make(170), top.rt, 1 / 240, { substeps: 1 });
+  assert(!top.rt.get("b1")._trackContacts?.size, "上半空白处不应有圆形轨道约束");
+
+  const s2 = make(430), bottom = runtime(s2);
+  advance(s2, bottom.rt, 1 / 240, { substeps: 1 });
+  assert(bottom.rt.get("b1")._trackContacts?.has("C1"), "下半弧应正常约束");
+});
+
+test("下半圆的边界只包住有弧的部分", () => {
+  const el = elem("circularTrack", "C1", 200, 200, { radius: 120, thickness: 8, arcStart: 0, arcEnd: 180 });
+  const b = elementBounds(el);
+  assert(b.h < b.w * 0.8, `下半圆弧的边界应明显小于整圆：${b.w}×${b.h}`);
+});
+
 console.log("\n── 光学线型传到求解结果 ────────────────────────────");
 test("激光折射线型属性写入每个光源结果", () => {
   const s = buildPreset("glassRefraction");
@@ -176,4 +244,4 @@ console.log(`\n通过 ${pass}  失败 ${fail}`);
 if (fail) {
   console.log("失败：" + failures.join("、"));
   process.exitCode = 1;
-} else console.log("1.2.0 定向数值回归通过 ✓");
+} else console.log("1.2.1 定向数值回归通过 ✓");

@@ -68,7 +68,7 @@ Step "unit: pendulum" { & $node "test\pendulum_tests.mjs" }
 # 3b4. Wire branch / straight wire unit tests
 Step "unit: wires" { & $node "test\wire_tests.mjs" }
 
-Step "unit: 1.2.0 elasticity/conveyor angle/circle" { & $node "test\v120_tests.mjs" }
+Step "unit: 1.2.1 elasticity/conveyor angle/circle/arc" { & $node "test\v121_tests.mjs" }
 
 # 4. zip cross-implementation
 Step "zip interop (python zipfile)" { & $py "test\zip_interop.py" }
@@ -120,7 +120,7 @@ Clear-Browsers
 Step "1.1.0 feature acceptance (real Edge + CDP)" { & $node "test\acceptance_110.mjs" }
 Clear-Browsers
 
-Step "1.2.0 feature acceptance (real Edge + CDP)" { & $node "test\acceptance_120.mjs" }
+Step "1.2.1 feature acceptance (real Edge + CDP)" { & $node "test\acceptance_121.mjs" }
 Clear-Browsers
 
 Write-Host ""

@@ -22,6 +22,8 @@
  * （老师演示两次结果不同会被当场质疑）。默认子步 1/240 s。
  */
 
+import { normalizeArcRange } from "./geometry.js";
+
 /** 默认重力加速度（m/s²） */
 export const G = 9.8;
 
@@ -171,7 +173,7 @@ export function buildWorld(scene) {
     else if (a > 270) a -= 360;
     return a;
   };
-  const clampElasticity = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+  const clampElasticity = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 
   // 传送带：可倾斜。angle 与滑轨同约定：正角=右端高，0=水平。
   // 球落在皮带上时由动摩擦带动；geometry 用中心+切向/法向，替代旧的水平 x0/x1/topY。
@@ -223,16 +225,20 @@ export function buildWorld(scene) {
   // 圆形滑轨：圆弧约束（radius / arcStart / arcEnd）
   const circularTracks = scene.elements
     .filter((e) => e.type === "circularTrack")
-    .map((e) => ({
-      el: e,
-      x: e.x,
-      y: e.y,
-      radius: e.props?.radius ?? 120,
-      arcStart: ((e.props?.arcStart ?? 0) * Math.PI) / 180,
-      arcEnd: ((e.props?.arcEnd ?? 360) * Math.PI) / 180,
-      friction: Math.max(0, Number.isFinite(e.props?.friction) ? e.props.friction : 0),
-      elasticity: clampElasticity(e.props?.elasticity),
-    }));
+    .map((e) => {
+      const arc = normalizeArcRange(e.props?.arcStart ?? 0, e.props?.arcEnd ?? 360);
+      return {
+        el: e,
+        x: e.x,
+        y: e.y,
+        radius: e.props?.radius ?? 120,
+        arcStart: arc.start,
+        arcEnd: arc.end,
+        arcFull: arc.full,
+        friction: Math.max(0, Number.isFinite(e.props?.friction) ? e.props.friction : 0),
+        elasticity: clampElasticity(e.props?.elasticity),
+      };
+    });
 
   // 斜槽（ramp，动量守恒实验的装置）：两段碰撞面
   //  ① 斜面段：从 (x0,y0) 到 (x1,y1)（右端高）
@@ -353,6 +359,68 @@ export function buildWorld(scene) {
 }
 
 /**
+ * 轨道/传送带端点结点（按球半径换算到球心轨迹）。
+ * 每个结点带“朝轨道内部”的切向，供相邻结点切换时保持方向连续。
+ */
+function railJointEndpoints(world, radius) {
+  const out = [];
+  const push = (id, x, y, inX, inY) => out.push({ id, x, y, inX, inY });
+  for (const tr of world.inclines || []) {
+    const tx = Math.cos(tr.angle), ty = -Math.sin(tr.angle);
+    const nx = -Math.sin(tr.angle), ny = -Math.cos(tr.angle);
+    const half = tr.len / 2;
+    push(tr.el.id, tr.x - tx * half + nx * radius, tr.y - ty * half + ny * radius, tx, ty);
+    push(tr.el.id, tr.x + tx * half + nx * radius, tr.y + ty * half + ny * radius, -tx, -ty);
+  }
+  for (const tr of world.smoothTracks || []) {
+    const tx = Math.cos(tr.rot), ty = Math.sin(tr.rot);
+    const nx = Math.sin(tr.rot), ny = -Math.cos(tr.rot);
+    const half = tr.len / 2;
+    push(tr.el.id, tr.x - tx * half + nx * radius, tr.y - ty * half + ny * radius, tx, ty);
+    push(tr.el.id, tr.x + tx * half + nx * radius, tr.y + ty * half + ny * radius, -tx, -ty);
+  }
+  for (const cv of world.conveyors || []) {
+    const half = cv.len / 2;
+    const off = cv.height / 2 + radius;
+    push(cv.el.id, cv.x - cv.tx * half + cv.nx * off, cv.y - cv.ty * half + cv.ny * off, cv.tx, cv.ty);
+    push(cv.el.id, cv.x + cv.tx * half + cv.nx * off, cv.y + cv.ty * half + cv.ny * off, -cv.tx, -cv.ty);
+  }
+  for (const tr of world.circularTracks || []) {
+    if (tr.arcFull) continue;
+    for (const rr of [tr.radius - radius, tr.radius + radius]) {
+      if (rr <= 0) continue;
+      const p0 = { x: tr.x + Math.cos(tr.arcStart) * rr, y: tr.y + Math.sin(tr.arcStart) * rr };
+      const p1 = { x: tr.x + Math.cos(tr.arcEnd) * rr, y: tr.y + Math.sin(tr.arcEnd) * rr };
+      push(tr.el.id, p0.x, p0.y, -Math.sin(tr.arcStart), Math.cos(tr.arcStart));
+      push(tr.el.id, p1.x, p1.y, Math.sin(tr.arcEnd), -Math.cos(tr.arcEnd));
+    }
+  }
+  return out;
+}
+
+function findRailJoint(world, state, contacts, radius) {
+  // 接触重叠（旧/新表面同时接触）时不切换，否则会把球反复拉回新轨起点。
+  if (contacts.size !== 1) return null;
+  const ends = railJointEndpoints(world, radius);
+  const near = Math.max(4, radius * 0.8);
+  const link = Math.max(3, radius * 0.8);
+  for (const cur of ends) {
+    if (!contacts.has(cur.id)) continue;
+    if (Math.hypot(state.x - cur.x, state.y - cur.y) > near) continue;
+    // 球必须正朝当前轨道端点外运动（-in 是出轨方向）。
+    if (state.vx * -cur.inX + state.vy * -cur.inY <= 1e-6) continue;
+    for (const nxt of ends) {
+      if (nxt.id === cur.id) continue;
+      if (Math.hypot(nxt.x - cur.x, nxt.y - cur.y) > link) continue;
+      // 进入下一条轨道的方向必须与当前速度同向。
+      if (state.vx * nxt.inX + state.vy * nxt.inY <= 1e-6) continue;
+      return nxt;
+    }
+  }
+  return null;
+}
+
+/**
  * 推进一个时间步（可含多个子步）。
  *
  * @param {object} scene
@@ -397,8 +465,23 @@ export function advance(scene, runtime, dt, opts = {}) {
 
     for (let k = 0; k < substeps; k++) {
       const prevX = rt.state.x, prevY = rt.state.y;
+      const hasContactMemory = rt._trackContacts instanceof Set;
       const prevContacts = rt._trackContacts instanceof Set ? rt._trackContacts : new Set();
       const curContacts = new Set();
+      // 端点结点：小球到达一条轨道的端点，相邻端点方向连续时直接转入相邻轨道。
+      if (prevContacts.size) {
+        const joint = findRailJoint(world, rt.state, prevContacts, b.radius);
+        if (joint) {
+          const speed = Math.hypot(rt.state.vx, rt.state.vy);
+          rt.state.x = joint.x;
+          rt.state.y = joint.y;
+          rt.state.vx = speed * joint.inX;
+          rt.state.vy = speed * joint.inY;
+          prevContacts.clear();
+          prevContacts.add(joint.id);
+          rt._trackContacts = prevContacts;
+        }
+      }
 
       // 传送带：可倾斜；球在皮带上时沿切向受动摩擦带动。
       // 必须在重力步进之前处理，否则落地判定会先把速度清零。
@@ -494,13 +577,16 @@ export function advance(scene, runtime, dt, opts = {}) {
           // 已经在滑轨上（上一子步接触/初始贴合）时是持续约束，不能每步都当新碰撞反弹；
           // 只有从自由飞行新撞上滑轨时才使用本滑轨的弹性。
           const prevSigned = (prevX - inc.x) * nx + (prevY - inc.y) * ny;
-          const guided = prevContacts.size > 0 || Math.abs(prevSigned - b.radius) < 0.05;
+          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevSigned - b.radius) < 0.05;
+          const vn = rt.state.vx * nx + rt.state.vy * ny;
+          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(inc.el.id);
+          // 已经弹离滑轨（法向速度朝外）就不要再把它推回表面；
+          // 否则 2r 宽的接触带会在下一子步把刚反弹的球再次按在轨道上。
+          if (!smoothJoin && vn > 1e-9) continue;
           // 推回斜面表面上方（球心距斜面 = 半径）
           const push = b.radius - signed;
           rt.state.x += nx * push;
           rt.state.y += ny * push;
-          const vn = rt.state.vx * nx + rt.state.vy * ny;
-          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(inc.el.id);
           if (smoothJoin) {
             const speed = Math.hypot(rt.state.vx, rt.state.vy);
             const dir = Math.sign(rt.state.vx * tx + rt.state.vy * ty) || 1;
@@ -552,10 +638,11 @@ export function advance(scene, runtime, dt, opts = {}) {
         if (along < -seg.half || along > seg.half) continue;
         const signed = dx * seg.nx + dy * seg.ny;
         if (signed >= -b.radius && signed < b.radius * 2) {
+          const vn = rt.state.vx * seg.nx + rt.state.vy * seg.ny;
+          if (vn > 1e-9) continue; // 已离开斜槽表面，不再推回
           const push = b.radius - signed;
           rt.state.x += seg.nx * push;
           rt.state.y += seg.ny * push;
-          const vn = rt.state.vx * seg.nx + rt.state.vy * seg.ny;
           rt.state.vx -= vn * seg.nx;
           rt.state.vy -= vn * seg.ny;
           curContacts.add(seg.el.id);
@@ -585,12 +672,13 @@ export function advance(scene, runtime, dt, opts = {}) {
         // 球心进入 (−半径, +半径) 区间 → 穿透，推回 signed = −半径。
         if (signed >= -b.radius && signed < b.radius) {
           const prevSigned = (prevX - tr.x) * nx + (prevY - tr.y) * ny;
-          const guided = prevContacts.size > 0 || Math.abs(prevSigned + b.radius) < 0.05;
+          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevSigned + b.radius) < 0.05;
           const vn = rt.state.vx * nx + rt.state.vy * ny;
+          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
+          if (!smoothJoin && vn < -1e-9) continue;
           const push = -b.radius - signed; // ≤0：沿 −法向推回轨道上方
           rt.state.x += nx * push;
           rt.state.y += ny * push;
-          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
           if (smoothJoin) {
             const speed = Math.hypot(rt.state.vx, rt.state.vy);
             const dir = Math.sign(rt.state.vx * tx + rt.state.vy * ty) || 1;
@@ -625,17 +713,8 @@ export function advance(scene, runtime, dt, opts = {}) {
         // 球是否在圆弧角度范围内（归一化到 [0, 2π)）
         let ang = Math.atan2(dy, dx);
         if (ang < 0) ang += Math.PI * 2;
-        let a0 = tr.arcStart;
-        let a1 = tr.arcEnd;
-        while (a0 < 0) a0 += Math.PI * 2;
-        while (a1 < 0) a1 += Math.PI * 2;
-        if (a1 < a0) {
-          // 跨 0° 的弧（如 300°→60°）
-          const inArc = ang >= a0 || ang <= a1;
-          if (!inArc) continue;
-        } else if (ang < a0 || ang > a1) {
-          continue;
-        }
+        // normalizeArcRange 已统一负角、跨 0° 与全圆；绘制使用同一函数。
+        if (!tr.arcFull && (ang < tr.arcStart || ang > tr.arcEnd)) continue;
         // 圆形滑轨两侧都可运动：内侧约束 rho=R-r，外侧约束 rho=R+r；
         // rho 在 (R-r, R+r) 是轨道厚度禁区，必须按撞击前所在侧推回，不能一律吸到内圈。
         const inner = Math.max(0, tr.radius - b.radius);
@@ -648,11 +727,12 @@ export function advance(scene, runtime, dt, opts = {}) {
           const ux = dx / dist, uy = dy / dist; // 圆心→球（径向向外）
           const normalX = outerSide ? ux : -ux; // 轨道→球的支持/碰撞法向
           const normalY = outerSide ? uy : -uy;
-          const guided = prevContacts.size > 0 || Math.abs(prevDist - target) < 0.05;
-          rt.state.x = tr.x + ux * target;
-          rt.state.y = tr.y + uy * target;
+          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevDist - target) < 0.05;
           const vn = rt.state.vx * normalX + rt.state.vy * normalY;
           const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
+          if (!smoothJoin && vn > 1e-9) continue;
+          rt.state.x = tr.x + ux * target;
+          rt.state.y = tr.y + uy * target;
           if (smoothJoin) {
             const speed = Math.hypot(rt.state.vx, rt.state.vy);
             const dir = Math.sign(rt.state.vx * -uy + rt.state.vy * ux) || 1;
