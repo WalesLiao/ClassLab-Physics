@@ -716,12 +716,14 @@ function fieldsFor(el) {
       f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     }
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
+    f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "incline") {
     // 兼容旧文件
     f.push({ key: "length", label: "斜边长度", unit: "px", min: 100, max: 2400, step: 10 });
     f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
+    f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "ground") {
     // 老师 2026-12-19：地面长度可调（默认覆盖整个画布）
@@ -730,6 +732,7 @@ function fieldsFor(el) {
     f.push({ key: "length", label: "传送带长度", unit: "px", min: 60, max: 2000, step: 10 });
     f.push({ key: "speed", label: "运行速度", unit: "px/s", min: -1000, max: 1000, step: 10 });
     f.push({ key: "height", label: "高度", unit: "px", min: 4, max: 80, step: 1 });
+    f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     f.push({ key: "friction", label: "动摩擦因数 μ", unit: "", min: 0.01, max: 2, step: 0.05 });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "circularTrack") {
@@ -737,6 +740,7 @@ function fieldsFor(el) {
     f.push({ key: "arcStart", label: "起始角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "arcEnd", label: "结束角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
+    f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "rope" || el.type === "rod") {
     f.push({ key: "length", label: "长度", unit: "m", min: 0.1, max: 10, step: 0.1 });
@@ -757,6 +761,9 @@ function fieldsFor(el) {
     f.push({ key: "maxRefractions", label: "最大折射次数", unit: "次", min: 1, max: 20, step: 1 });
     f.push({ key: "showReflections", label: "显示反射光", unit: "", bool: true });
     f.push({ key: "maxReflections", label: "最大反射次数", unit: "次", min: 1, max: 20, step: 1 });
+    const LINE_STYLES = [["solid", "实线"], ["dashed", "虚线"], ["dotted", "点线"], ["dashdot", "点划线"]];
+    f.push({ key: "refractionLineStyle", label: "折射光线型", unit: "", select: LINE_STYLES });
+    f.push({ key: "reflectionLineStyle", label: "反射光线型", unit: "", select: LINE_STYLES });
   } else if (el.type === "glassBlock") {
     // 老师 2026-12-19 晚：删除半圆玻璃砖；保留 矩形/三角形/梯形/五边形/圆形/自定义
     f.push({ key: "shape", label: "形状", unit: "", select: ["矩形", "三角形", "梯形", "五边形", "圆形", "自定义"] });
@@ -1726,7 +1733,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2027,7 +2034,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.1.0-hd2";
+  img.src = "assets/logo.ico?v=1.2.0-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2509,12 +2516,12 @@ const ELEMENT_GUIDE = {
   capacitor: "电容器：电容（F）、初始电压（V），可充放电，用于 RC 暂态实验。",
   ball: "运动小球：质量、初速度、抛射角、半径、弹性、参与碰撞、轨迹颜色、显示受力示意图。",
   ground: "地面：长度可调、默认铺满画布；用于承接下落小球/重物。",
-  conveyor: "传送带：长度、速度、高度、动摩擦因数 μ（0.01~2，不可为 0）、显示受力示意图；小球落在上面时受动摩擦力（F=μN）带动，相对滑动时显示摩擦力箭头。",
-  track: "滑轨：轨道长度、倾角（0~360°）、摩擦系数、轨道厚度、显示受力示意图；0° 即水平轨，其余角度是斜面。",
-  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数、显示受力示意图；约束小球做圆周运动，显示指向圆心的支持力与切向摩擦力。",
+  conveyor: "传送带：长度、速度、高度、倾角（0~360°）、动摩擦因数 μ（0.01~2，不可为 0）、显示受力示意图；可倾斜并与滑轨平滑衔接；相对滑动时受 F=μN 带动，示意图显示 N 与 f。",
+  track: "滑轨：轨道长度、倾角（0~360°）、摩擦系数、弹性（0~1，默认 1）、轨道厚度、显示受力示意图；弹性 1 时与滑轨法向撞击能量不损失，连续滑行和相邻滑轨衔接按平滑约束处理。",
+  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数、弹性（默认 1）、显示受力示意图；小球可在圆环内外两侧运动，分别显示指向圆心或背离圆心的支持力与切向摩擦。",
   rope: "轻绳：长度、连接到目标球、显示受力示意图；不可伸长但可松弛。",
   rod: "轻杆：长度、连接到目标球、显示受力示意图；刚性，不可拉长也不可收缩。",
-  laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）、显示反射光（默认打开）、最大反射次数（默认 3 次）。反射光以较细的同色光束显示，折射光仍按原规则绘制。",
+  laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）、显示反射光（默认打开）、最大反射次数（默认 3 次）、折射光线型、反射光线型（实线/虚线/点线/点划线）。反射光默认细虚线，折射光默认实线。",
   glassBlock: "玻璃砖：宽、高、折射率、形状（矩形/三角形/梯形/五边形/圆形/自定义）、旋转角等；可选标注折射角度。",
 };
 
@@ -3044,7 +3051,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.1.0",
+  version: "1.2.0",
   buildPreset,
   defaultProps,
   records,

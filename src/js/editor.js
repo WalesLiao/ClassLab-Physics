@@ -41,6 +41,14 @@ const GRID = 20; // 世界坐标网格间距
 const TRACE_LINE_WIDTH = 1.25 * SIZE;
 const OPTICAL_RAY_LINE_WIDTH = 1.55 * SIZE;
 const OPTICAL_REFLECTION_LINE_WIDTH = 1.15 * SIZE;
+// 光学线型：实线/虚线/点线/点划线（世界坐标，随画布缩放同步变化）。
+const RAY_LINE_DASH = {
+  solid: [],
+  dashed: [9, 6],
+  dotted: [0.5, 6],
+  dashdot: [9, 5, 1.5, 5],
+};
+const rayLineDash = (style, fallback) => RAY_LINE_DASH[style] || RAY_LINE_DASH[fallback] || [];
 
 /** 0~360° 轨道倾角 → 等价直线方向 (-90,90]（与 kinematics 的物理归一一致） */
 function normAngleDeg(deg) {
@@ -791,6 +799,7 @@ export class Editor {
       : (this.scene.meta?.lambda ?? 633);
     ctx.save();
     ctx.lineJoin = "round";
+    ctx.lineCap = "round";
 
     // 光路折线（每个光源独立着色；同一场景内允许同时放多个激光光源）
     const opticsSources = Array.isArray(opt.sources) && opt.sources.length
@@ -798,6 +807,7 @@ export class Editor {
       : [{ id: laser?.id || "", lambda, rays: opt.rays || [] }];
     for (const source of opticsSources) {
       const sourceColor = wavelengthColor(Number.isFinite(source.lambda) ? source.lambda : lambda);
+      ctx.setLineDash(rayLineDash(source.refractionLineStyle, laser?.props?.refractionLineStyle || "solid"));
       for (const pts of source.rays || []) {
         if (!pts || pts.length < 2) continue;
         ctx.beginPath();
@@ -811,13 +821,14 @@ export class Editor {
         ctx.shadowBlur = 0;
       }
     }
-    // 反射光：较细的同色虚线，和较亮的主透射光路区分。
+    ctx.setLineDash([]);
+    // 反射光：较细的同色光束，线型由光源的反射光线型决定。
     for (const source of opticsSources) {
       if (!source.reflections || !source.reflections.length) continue;
       const reflectionColor = wavelengthColor(Number.isFinite(source.lambda) ? source.lambda : lambda);
       ctx.save();
       ctx.globalAlpha = 0.62;
-      ctx.setLineDash([7 / this.view.scale, 5 / this.view.scale]);
+      ctx.setLineDash(rayLineDash(source.reflectionLineStyle, laser?.props?.reflectionLineStyle || "dashed"));
       ctx.strokeStyle = reflectionColor;
       ctx.lineWidth = OPTICAL_REFLECTION_LINE_WIDTH;
       for (const pts of source.reflections) {
@@ -829,6 +840,8 @@ export class Editor {
       }
       ctx.restore();
     }
+    ctx.setLineDash([]);
+    ctx.lineCap = "butt";
 
     // 折射角标注（选项在玻璃砖性质里：showAngles）——支持多次折射：每块玻璃的入射事件分别标注
     const refrEvents = (Array.isArray(opt.refractions) && opt.refractions.length
@@ -1091,6 +1104,9 @@ export class Editor {
       const ballShow = !!el.props?.showForces;
       const supportPlane = this._supportPlaneFor(b, el);
       const supportShow = !!supportPlane?.el?.props?.showForces;
+      // 轨道/传送带自己的“显示受力示意图”与小球开关等价：都应展示完整受力图，
+      // 而不只是接触力；这样老师只打开滑轨开关时也能看到 G/N/f/T/F阻。
+      const fullForceShow = ballShow || supportShow;
       // 连接到本球的绳/杆（没连接的不参与）
       const connectors = this.scene.elements.filter(
         (c) => (c.type === "rope" || c.type === "rod") &&
@@ -1102,12 +1118,12 @@ export class Editor {
       const x = b.x, y = b.y;
       const forces = [];
       const speedPx = Math.hypot(b.vx, b.vy);
-      if (ballShow) {
+      if (fullForceShow) {
         // 重力
         forces.push({ fx: 0, fy: m * g, color: FORCE_COLORS.G, label: "G" });
       }
       // 支持力 + 摩擦力：球的 showForces 或所在轨道/斜面的 showForces 均可开启
-      if (supportPlane && (ballShow || supportShow)) {
+      if (supportPlane && fullForceShow) {
         const { nx, ny, tx, ty, mu } = supportPlane;
         const N = Number.isFinite(supportPlane.normalForce)
           ? supportPlane.normalForce
@@ -1115,10 +1131,15 @@ export class Editor {
         forces.push({ fx: nx * N, fy: ny * N, color: FORCE_COLORS.N, label: "N" });
         if (mu > 0) {
           if (supportPlane.kind === "conveyor") {
-            // 皮带动摩擦：相对滑动时 f=μN，方向沿皮带相对运动方向。
-            const rel = (supportPlane.beltSpeed ?? 0) - b.vx;
+            // 皮带动摩擦：相对滑动时 f=μN，方向沿倾角后的皮带切向。
+            const vt = b.vx * tx + b.vy * ty;
+            const rel = (supportPlane.beltSpeed ?? 0) - vt;
             if (Math.abs(rel) > 1e-6) {
-              forces.push({ fx: Math.sign(rel) * mu * Math.abs(N), fy: 0, color: FORCE_COLORS.f, label: "f" });
+              forces.push({
+                fx: Math.sign(rel) * mu * Math.abs(N) * tx,
+                fy: Math.sign(rel) * mu * Math.abs(N) * ty,
+                color: FORCE_COLORS.f, label: "f",
+              });
             }
           } else {
             // 滑动摩擦沿轨道切线、与运动方向相反；不能把 x/y 分量分别乘 |tx|/|ty| 后缩水。
@@ -1130,7 +1151,7 @@ export class Editor {
             }
           }
         }
-      } else if (ballShow) {
+      } else if (fullForceShow) {
         // 地面支持力：静止在地面上的球也应显示与重力平衡的 N。
         const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
         const radius = el.props?.radius ?? 10;
@@ -1138,7 +1159,7 @@ export class Editor {
           forces.push({ fx: 0, fy: -m * g, color: FORCE_COLORS.N, label: "N" });
         }
       }
-      if (ballShow) {
+      if (fullForceShow) {
         // 空气阻力：与 kinematics.derivative 的两种模型保持一致。
         // 线性：F = k·v（v 为 m/s）；恒力：F = F₀（N）。
         const drag = Number.isFinite(this.scene.meta?.drag) ? this.scene.meta.drag : 0;
@@ -1170,7 +1191,7 @@ export class Editor {
       }
       // ---- 连接体作用力：绳张力 T、杆约束力 F杆 ----
       for (const c of connectors) {
-        if (!ballShow && !c.props?.showForces) continue;
+        if (!fullForceShow && !c.props?.showForces) continue;
         const dx = b.x - c.x, dy = b.y - c.y;
         const dist = Math.hypot(dx, dy) || 1e-6;
         const ux = dx / dist, uy = dy / dist; // 从锚点指向球（向外）
@@ -1318,11 +1339,15 @@ export class Editor {
           return { nx, ny, tx, ty, mu: inc.props?.friction ?? 0, el: inc, kind: "smoothTrack" };
         }
       } else if (inc.type === "conveyor") {
-        const halfLen = (inc.props?.length ?? 320) / 2;
-        const topY = inc.y - (inc.props?.height ?? 14) / 2;
-        if (Math.abs(b.x - inc.x) <= halfLen + r && Math.abs(b.y + r - topY) < 8) {
+        const ang = (normAngleDeg(inc.props?.angle ?? 0) * Math.PI) / 180;
+        const tx = Math.cos(ang), ty = -Math.sin(ang);
+        const nx = -Math.sin(ang), ny = -Math.cos(ang);
+        const dx = b.x - inc.x, dy = b.y - inc.y;
+        const along = dx * tx + dy * ty;
+        const signed = dx * nx + dy * ny - (inc.props?.height ?? 14) / 2;
+        if (Math.abs(along) <= (inc.props?.length ?? 320) / 2 + r && Math.abs(signed - r) < 8) {
           return {
-            nx: 0, ny: -1, tx: 1, ty: 0,
+            nx, ny, tx, ty,
             mu: Math.max(0.01, Number.isFinite(inc.props?.friction) ? inc.props.friction : 0.2),
             el: inc, kind: "conveyor",
             beltSpeed: Number.isFinite(inc.props?.speed) ? inc.props.speed : 120,
@@ -1340,13 +1365,17 @@ export class Editor {
         if (a1 < 0) a1 += Math.PI * 2;
         const inArc = a1 < a0 ? (ang >= a0 || ang <= a1) : (ang >= a0 && ang <= a1);
         const radius = inc.props?.radius ?? 120;
-        if (inArc && Math.abs(dist - (radius - r)) < 8) {
+        const innerHit = Math.abs(dist - (radius - r)) < 8;
+        const outerHit = Math.abs(dist - (radius + r)) < 8;
+        if (inArc && (innerHit || outerHit)) {
           const ux = dx / dist, uy = dy / dist; // 从圆心指向球（外法向）
+          const outer = outerHit && !innerHit;
           const speed2 = b.vx * b.vx + b.vy * b.vy;
-          // 内侧轨道的支持力指向圆心；N = m(v²/R + g·cosθ)，负值按轨道沟槽反向显示。
-          const normalForce = m * (speed2 / (ppm * dist) + g * uy);
+          // 内侧支持力指向圆心；外侧支持力背离圆心，二者由同一条径向方程给出。
+          const radial = speed2 / (ppm * dist) + g * uy;
+          const normalForce = m * (outer ? -radial : radial);
           return {
-            nx: -ux, ny: -uy, tx: -uy, ty: ux,
+            nx: outer ? ux : -ux, ny: outer ? uy : -uy, tx: -uy, ty: ux,
             mu: inc.props?.friction ?? 0, el: inc, kind: "circular", normalForce,
           };
         }

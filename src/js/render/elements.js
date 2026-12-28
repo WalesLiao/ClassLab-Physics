@@ -1206,8 +1206,11 @@ function drawText(ctx, el) {
 function drawConveyor(ctx, el, live) {
   const len = Number.isFinite(el.props?.length) ? el.props.length : 300;
   const h = Number.isFinite(el.props?.height) ? el.props.height : 14;
+  const angle = ((Number.isFinite(el.props?.angle) ? el.props.angle : 0) * Math.PI) / 180;
   const half = len / 2;
   const r = h * 0.7 + 8; // 轮半径
+  ctx.save();
+  ctx.rotate(-angle); // 正角=右端高，与滑轨的 angle 约定一致
 
   // 皮带（上下两条）
   ctx.beginPath();
@@ -1273,6 +1276,7 @@ function drawConveyor(ctx, el, live) {
     ctx.lineWidth = 2.5;
     ctx.stroke();
   }
+  ctx.restore();
 }
 
 /* ------------------------------------------------------------------ *
@@ -2755,6 +2759,27 @@ export function elementBounds(el) {
     const lb = inclineBoxLocal(el);
     return { x: el.x - lb.hx * k, y: el.y - lb.hh * k, w: lb.hx * 2 * k, h: lb.hh * 2 * k };
   }
+  // 平滑轨（可旋转）按实际长度给边界，避免调色板缩略图和命中框只覆盖中间一小块。
+  if (el.type === "smoothTrack") {
+    const len = (Number.isFinite(el.props?.length) ? el.props.length : 300) * k;
+    const th = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) * k;
+    const ang = ((el.rot || 0) * Math.PI) / 180;
+    const ex = Math.abs(Math.cos(ang)) * len / 2 + Math.abs(Math.sin(ang)) * (th / 2 + 14) + 6 * k;
+    const ey = Math.abs(Math.sin(ang)) * len / 2 + Math.abs(Math.cos(ang)) * (th / 2 + 14) + 6 * k;
+    return { x: el.x - ex, y: el.y - ey, w: ex * 2, h: ey * 2 };
+  }
+  // 传送带（可倾斜）按旋转矩形 + 两端转轮 + 速度箭头给完整边界。
+  if (el.type === "conveyor") {
+    const len = Number.isFinite(el.props?.length) ? el.props.length : 320;
+    const h = Number.isFinite(el.props?.height) ? el.props.height : 14;
+    const rr = h * 0.7 + 8;
+    const hw = (len / 2 + rr) * k;
+    const hh = Math.max(rr, h / 2 + 24) * k;
+    const phi = ((el.rot || 0) - (Number.isFinite(el.props?.angle) ? el.props.angle : 0)) * Math.PI / 180;
+    const ex = Math.abs(Math.cos(phi)) * hw + Math.abs(Math.sin(phi)) * hh;
+    const ey = Math.abs(Math.sin(phi)) * hw + Math.abs(Math.cos(phi)) * hh;
+    return { x: el.x - ex, y: el.y - ey, w: ex * 2, h: ey * 2 };
+  }
   // 玻璃砖（非矩形）：按多边形顶点包围盒给命中框/全选中心（老师 2026-12-20）
   if (el.type === "glassBlock") {
     const pts = glassPolygon(el.props);
@@ -2773,6 +2798,13 @@ export function elementBounds(el) {
   if (el.type === "ground") {
     const len = Number.isFinite(el.props?.length) ? el.props.length : 3840;
     return { x: el.x - (len * k) / 2, y: el.y - 8 * k, w: len * k, h: 34 * k };
+  }
+  // 圆形滑轨：必须按真实外径取包围盒，不能落入默认小元件边界（否则缩略图会裁掉圆环）。
+  if (el.type === "circularTrack") {
+    const rad = (Number.isFinite(el.props?.radius) ? el.props.radius : 120)
+      + (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) / 2 + 6;
+    const half = rad * k;
+    return { x: el.x - half, y: el.y - half, w: half * 2, h: half * 2 };
   }
   // 绘制时元件被放大 SIZE 倍，半径 34 是未放大时的手感值
   const pad = 34 * SIZE * k;

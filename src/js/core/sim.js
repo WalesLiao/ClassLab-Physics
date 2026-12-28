@@ -283,6 +283,8 @@ function solveOptics(scene, opts = {}) {
   const lasers = scene.elements.filter((e) => e.type === "laser");
   const glasses = scene.elements.filter((e) => e.type === "glassBlock");
   const slit = scene.elements.find((e) => e.type === "doubleSlit");
+  const RAY_STYLES = new Set(["solid", "dashed", "dotted", "dashdot"]);
+  const rayStyle = (v, fallback) => (RAY_STYLES.has(v) ? v : fallback);
   const screen = scene.elements.find((e) => e.type === "opticalScreen");
   const multi = lasers.length > 1;
 
@@ -296,6 +298,8 @@ function solveOptics(scene, opts = {}) {
       : (scene.meta?.lambda ?? DEFAULT_LAMBDA);
     const source = {
       id: laser.id, lambda,
+      refractionLineStyle: rayStyle(laser.props?.refractionLineStyle, "solid"),
+      reflectionLineStyle: rayStyle(laser.props?.reflectionLineStyle, "dashed"),
       rays: [], reflections: [], refractions: [], refraction: null, fringes: null,
       refractionCount: 0, reflectionCount: 0,
     };

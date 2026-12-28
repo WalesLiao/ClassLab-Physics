@@ -163,28 +163,39 @@ export function buildWorld(scene) {
   const groundEl = scene.elements.find((e) => e.type === "ground");
   if (groundEl) groundY = groundEl.y;
 
-  // 传送带：球落在它上面时会被带着走（水平速度跟随皮带）
-  const conveyors = scene.elements
-    .filter((e) => e.type === "conveyor")
-    .map((e) => ({
-      el: e,
-      x0: e.x - (e.props?.length ?? 320) / 2,
-      x1: e.x + (e.props?.length ?? 320) / 2,
-      y: e.y,
-      speed: Number.isFinite(e.props?.speed) ? e.props.speed : 120, // px/s
-      // 动摩擦因数：按题意不可为 0；旧场景缺省时取 0.2，异常小值夹到 0.01。
-      friction: Math.max(0.01, Number.isFinite(e.props?.friction) ? e.props.friction : 0.2),
-    }));
-
-  // 斜面/滑轨：球在斜面上受重力分力下滑（光滑面）。
-  // 老师 2026-12-19：斜面 + 平滑轨合并为「滑轨」track（angle=0 即水平轨）。
   // 倾角范围 0~360° → 物理上归一到 (-90,90]（同一条直线的上升方向；法向始终朝上）。
+  // 滑轨、圆形滑轨与 1.2.0 的倾斜传送带都使用同一套角度约定。
   const normalizeTrackAngle = (deg) => {
     let a = (((Number(deg) || 0) % 360) + 360) % 360;
     if (a > 90 && a <= 270) a -= 180;
     else if (a > 270) a -= 360;
     return a;
   };
+  const clampElasticity = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+
+  // 传送带：可倾斜。angle 与滑轨同约定：正角=右端高，0=水平。
+  // 球落在皮带上时由动摩擦带动；geometry 用中心+切向/法向，替代旧的水平 x0/x1/topY。
+  const conveyors = scene.elements
+    .filter((e) => e.type === "conveyor")
+    .map((e) => {
+      const angle = (normalizeTrackAngle(e.props?.angle ?? 0) * Math.PI) / 180;
+      return {
+        el: e,
+        x: e.x,
+        y: e.y,
+        len: e.props?.length ?? 320,
+        height: e.props?.height ?? 14,
+        angle,
+        tx: Math.cos(angle), ty: -Math.sin(angle),
+        nx: -Math.sin(angle), ny: -Math.cos(angle),
+        speed: Number.isFinite(e.props?.speed) ? e.props.speed : 120, // px/s（沿 +切向为正）
+        // 动摩擦因数：按题意不可为 0；旧场景缺省时取 0.2，异常小值夹到 0.01。
+        friction: Math.max(0.01, Number.isFinite(e.props?.friction) ? e.props.friction : 0.2),
+      };
+    });
+
+  // 斜面/滑轨：球在斜面上受重力分力下滑（光滑面）。
+  // 老师 2026-12-19：斜面 + 平滑轨合并为「滑轨」track（angle=0 即水平轨）。
   const inclines = scene.elements
     .filter((e) => e.type === "incline" || e.type === "track")
     .map((e) => ({
@@ -194,6 +205,7 @@ export function buildWorld(scene) {
       len: e.props?.length ?? 320,
       angle: (normalizeTrackAngle(e.props?.angle ?? 30) * Math.PI) / 180,
       friction: e.props?.friction ?? 0,
+      elasticity: clampElasticity(e.props?.elasticity),
     }));
 
   // 平滑轨：水平轨道（可旋转），球放上去受支持力
@@ -205,6 +217,7 @@ export function buildWorld(scene) {
       y: e.y,
       len: e.props?.length ?? 300,
       rot: ((e.rot || 0) * Math.PI) / 180,
+      elasticity: clampElasticity(e.props?.elasticity),
     }));
 
   // 圆形滑轨：圆弧约束（radius / arcStart / arcEnd）
@@ -218,6 +231,7 @@ export function buildWorld(scene) {
       arcStart: ((e.props?.arcStart ?? 0) * Math.PI) / 180,
       arcEnd: ((e.props?.arcEnd ?? 360) * Math.PI) / 180,
       friction: Math.max(0, Number.isFinite(e.props?.friction) ? e.props.friction : 0),
+      elasticity: clampElasticity(e.props?.elasticity),
     }));
 
   // 斜槽（ramp，动量守恒实验的装置）：两段碰撞面
@@ -235,6 +249,7 @@ export function buildWorld(scene) {
     const x1 = x0 + len * Math.cos(ang);
     const y1 = y0 - len * Math.sin(ang);
     rampSegments.push({
+      el: e,
       cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
       tx: Math.cos(ang), ty: -Math.sin(ang),
       nx: -Math.sin(ang), ny: -Math.cos(ang),
@@ -244,6 +259,7 @@ export function buildWorld(scene) {
     const ledge = 30;
     if (ledge > 2) {
       rampSegments.push({
+        el: e,
         cx: x1 + ledge / 2, cy: y1,
         tx: 1, ty: 0, nx: 0, ny: -1,
         half: ledge / 2 - 1,
@@ -380,26 +396,37 @@ export function advance(scene, runtime, dt, opts = {}) {
     const p = { g: gPx, drag: dragForPx, dragType: b.params.dragType, mass: b.params.mass };
 
     for (let k = 0; k < substeps; k++) {
-      // 传送带：球停在皮带上时，水平速度被皮带带走（模拟摩擦带动）。
-      // 必须在重力步进之前处理，否则落地判定会先把 vx 清零。
-      let onConveyor = false;
-      let conveyorTop = null;
+      const prevX = rt.state.x, prevY = rt.state.y;
+      const prevContacts = rt._trackContacts instanceof Set ? rt._trackContacts : new Set();
+      const curContacts = new Set();
+
+      // 传送带：可倾斜；球在皮带上时沿切向受动摩擦带动。
+      // 必须在重力步进之前处理，否则落地判定会先把速度清零。
+      let onConveyor = null;
       if (world.conveyors) {
         for (const cv of world.conveyors) {
-          const halfH = (cv.el.props?.height ?? 14) / 2;
-          const topY = cv.y - halfH; // 皮带**上表面**的 y
-          const withinX = rt.state.x >= cv.x0 - b.radius && rt.state.x <= cv.x1 + b.radius;
-          // 球底贴近皮带上表面（给一点容差，避免高速穿过）
-          const onTop = rt.state.y + b.radius >= topY - 10 && rt.state.y + b.radius <= topY + 14;
-          if (withinX && onTop) {
-            onConveyor = true;
-            conveyorTop = topY;
-            // 动摩擦带动：相对皮带滑动时 a=μg，方向沿皮带相对运动方向；
-            // 当相对速度在一个子步内能被摩擦力减到 0 时，与皮带共速。
-            const rel = cv.speed - rt.state.vx;
-            const maxDv = cv.friction * gPx * h;
-            if (Math.abs(rel) <= maxDv) rt.state.vx = cv.speed;
-            else rt.state.vx += Math.sign(rel) * maxDv;
+          const dx = rt.state.x - cv.x, dy = rt.state.y - cv.y;
+          const along = dx * cv.tx + dy * cv.ty;
+          // 球心到皮带上表面的有符号距离（沿法向，正=在皮带上方）
+          const signed = dx * cv.nx + dy * cv.ny - cv.height / 2;
+          if (Math.abs(along) <= cv.len / 2 + b.radius && signed >= -10 && signed <= b.radius + 4) {
+            onConveyor = cv;
+            // 平滑衔接：已经在相邻滑轨/传送带上时，只把速度方向转到新切向，保留速度大小。
+            if (prevContacts.size > 0 && !prevContacts.has(cv.el.id)) {
+              const speed = Math.hypot(rt.state.vx, rt.state.vy);
+              const dir = Math.sign(rt.state.vx * cv.tx + rt.state.vy * cv.ty) || 1;
+              rt.state.vx = speed * dir * cv.tx;
+              rt.state.vy = speed * dir * cv.ty;
+            }
+            // 动摩擦带动：相对皮带滑动时 a=μg·cosθ，沿切向；
+            // 相对速度在一个子步内能被摩擦力减到 0 时，与皮带共速。
+            const vt = rt.state.vx * cv.tx + rt.state.vy * cv.ty;
+            const rel = cv.speed - vt;
+            const maxDv = cv.friction * gPx * Math.cos(cv.angle) * h;
+            const newVt = Math.abs(rel) <= maxDv ? cv.speed : vt + Math.sign(rel) * maxDv;
+            rt.state.vx += (newVt - vt) * cv.tx;
+            rt.state.vy += (newVt - vt) * cv.ty;
+            curContacts.add(cv.el.id);
             rt.landed = false;
             break;
           }
@@ -408,12 +435,20 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       rt.state = rk4Step(rt.state, h, p);
 
-      // 传送带托住：球底不能穿过皮带上表面
-      if (onConveyor && conveyorTop !== null) {
-        const limit = conveyorTop - b.radius;
-        if (rt.state.y > limit) {
-          rt.state.y = limit;
-          if (rt.state.vy > 0) rt.state.vy = 0;
+      // 传送带托住：球心不能穿到皮带上表面下方（法向推出）。
+      if (onConveyor) {
+        const cv = onConveyor;
+        const dx = rt.state.x - cv.x, dy = rt.state.y - cv.y;
+        const signed = dx * cv.nx + dy * cv.ny - cv.height / 2;
+        const push = b.radius - signed;
+        if (push > 0) {
+          rt.state.x += cv.nx * push;
+          rt.state.y += cv.ny * push;
+          const vn = rt.state.vx * cv.nx + rt.state.vy * cv.ny;
+          if (vn < 0) {
+            rt.state.vx -= vn * cv.nx;
+            rt.state.vy -= vn * cv.ny;
+          }
         }
       }
 
@@ -456,24 +491,38 @@ export function advance(scene, runtime, dt, opts = {}) {
         // 到斜面的有符号距离（沿法向，正=在斜面上方）
         const signed = dx * nx + dy * ny;
         if (signed >= -b.radius && signed < b.radius * 2) {
+          // 已经在滑轨上（上一子步接触/初始贴合）时是持续约束，不能每步都当新碰撞反弹；
+          // 只有从自由飞行新撞上滑轨时才使用本滑轨的弹性。
+          const prevSigned = (prevX - inc.x) * nx + (prevY - inc.y) * ny;
+          const guided = prevContacts.size > 0 || Math.abs(prevSigned - b.radius) < 0.05;
           // 推回斜面表面上方（球心距斜面 = 半径）
           const push = b.radius - signed;
           rt.state.x += nx * push;
           rt.state.y += ny * push;
-          // 法向速度清零
           const vn = rt.state.vx * nx + rt.state.vy * ny;
-          rt.state.vx -= vn * nx;
-          rt.state.vy -= vn * ny;
+          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(inc.el.id);
+          if (smoothJoin) {
+            const speed = Math.hypot(rt.state.vx, rt.state.vy);
+            const dir = Math.sign(rt.state.vx * tx + rt.state.vy * ty) || 1;
+            rt.state.vx = speed * dir * tx;
+            rt.state.vy = speed * dir * ty;
+          } else if (vn < 0) {
+            // 弹回：e=1 法向速度完全反向（无能量损失），e=0 等同于贴轨。
+            const kick = guided ? 1 : 1 + inc.elasticity;
+            rt.state.vx -= kick * vn * nx;
+            rt.state.vy -= kick * vn * ny;
+          }
+          if (guided) curContacts.add(inc.el.id);
 
           const linkedToPulley = world.pulleyLinked?.has(b.id);
-          if (linkedToPulley) {
+          if (guided && linkedToPulley) {
             // 挂在滑轮上的小球：它的切向加速度由滑轮系统（含重力分力、摩擦）统一算。
             // 这里只提供法向支持力，并且把 RK4 这一步加进去的重力切向分量抵消掉，
             // 否则重力会被算两遍（老师 2026-12-18 晚：倾角一改，小车加速不对）。
             const gTan = gPx * Math.sin(inc.angle);
             rt.state.vx += gTan * tx * h;
             rt.state.vy += gTan * ty * h;
-          } else {
+          } else if (guided) {
             // ⚠️ RK4 已经施加了重力；法向速度清零后，切向的重力分量 g·sinθ 已经留在
             // 速度里。这里不能再加一次 gAlong（之前把重力算了两遍 → 沿斜面 a=g 而非
             // g·sinθ，滑轨加速偏快，老师 2026-12-19 发现的）。
@@ -509,6 +558,7 @@ export function advance(scene, runtime, dt, opts = {}) {
           const vn = rt.state.vx * seg.nx + rt.state.vy * seg.ny;
           rt.state.vx -= vn * seg.nx;
           rt.state.vy -= vn * seg.ny;
+          curContacts.add(seg.el.id);
           // 沿斜面（或水平）的重力分力；水平小段 sinθ=0 → 不加速
           const gAlong = gPx * -seg.ty;
           rt.state.vx += gAlong * -seg.tx * h;
@@ -534,20 +584,34 @@ export function advance(scene, runtime, dt, opts = {}) {
         // 球在轨道**上方**一侧（signed 为负），接触时球心 signed = −半径。
         // 球心进入 (−半径, +半径) 区间 → 穿透，推回 signed = −半径。
         if (signed >= -b.radius && signed < b.radius) {
+          const prevSigned = (prevX - tr.x) * nx + (prevY - tr.y) * ny;
+          const guided = prevContacts.size > 0 || Math.abs(prevSigned + b.radius) < 0.05;
           const vn = rt.state.vx * nx + rt.state.vy * ny;
           const push = -b.radius - signed; // ≤0：沿 −法向推回轨道上方
           rt.state.x += nx * push;
           rt.state.y += ny * push;
-          rt.state.vx -= vn * nx;
-          rt.state.vy -= vn * ny;
-          // 摩擦（沿轨道方向减速）
-          const fric = tr.el.props?.friction ?? 0;
-          if (fric > 0) {
-            const vt = rt.state.vx * tx + rt.state.vy * ty;
-            const dec = Math.min(Math.abs(vt), fric * gPx * h);
-            const s = Math.sign(vt);
-            rt.state.vx -= s * dec * tx;
-            rt.state.vy -= s * dec * ty;
+          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
+          if (smoothJoin) {
+            const speed = Math.hypot(rt.state.vx, rt.state.vy);
+            const dir = Math.sign(rt.state.vx * tx + rt.state.vy * ty) || 1;
+            rt.state.vx = speed * dir * tx;
+            rt.state.vy = speed * dir * ty;
+          } else if (vn > 0) {
+            const kick = guided ? 1 : 1 + tr.elasticity;
+            rt.state.vx -= kick * vn * nx;
+            rt.state.vy -= kick * vn * ny;
+          }
+          if (guided) {
+            curContacts.add(tr.el.id);
+            // 摩擦（沿轨道方向减速）
+            const fric = tr.el.props?.friction ?? 0;
+            if (fric > 0) {
+              const vt = rt.state.vx * tx + rt.state.vy * ty;
+              const dec = Math.min(Math.abs(vt), fric * gPx * Math.cos(tr.rot) * h);
+              const s = Math.sign(vt);
+              rt.state.vx -= s * dec * tx;
+              rt.state.vy -= s * dec * ty;
+            }
           }
           rt.landed = false;
         }
@@ -572,31 +636,50 @@ export function advance(scene, runtime, dt, opts = {}) {
         } else if (ang < a0 || ang > a1) {
           continue;
         }
-        // 球在圆弧内侧（dist < radius）或外侧（dist > radius）附近才受约束
-        const inner = tr.radius - b.radius;
-        // 优先约束在轨道**内侧**（球心到圆心距离 ≤ radius−半径）
-        if (dist <= tr.radius + b.radius && dist >= tr.radius - b.radius * 2) {
-          const target = inner;
-          const ux = dx / dist;
-          const uy = dy / dist;
-          const vn = rt.state.vx * ux + rt.state.vy * uy;
+        // 圆形滑轨两侧都可运动：内侧约束 rho=R-r，外侧约束 rho=R+r；
+        // rho 在 (R-r, R+r) 是轨道厚度禁区，必须按撞击前所在侧推回，不能一律吸到内圈。
+        const inner = Math.max(0, tr.radius - b.radius);
+        const outer = tr.radius + b.radius;
+        if (dist >= inner && dist <= outer) {
+          const pdx = prevX - tr.x, pdy = prevY - tr.y;
+          const prevDist = Math.hypot(pdx, pdy);
+          const outerSide = inner <= 1e-6 || prevDist > tr.radius;
+          const target = outerSide ? outer : inner;
+          const ux = dx / dist, uy = dy / dist; // 圆心→球（径向向外）
+          const normalX = outerSide ? ux : -ux; // 轨道→球的支持/碰撞法向
+          const normalY = outerSide ? uy : -uy;
+          const guided = prevContacts.size > 0 || Math.abs(prevDist - target) < 0.05;
           rt.state.x = tr.x + ux * target;
           rt.state.y = tr.y + uy * target;
-          rt.state.vx -= vn * ux;
-          rt.state.vy -= vn * uy;
-          // 圆形滑轨的摩擦：切向摩擦力 f=μN，N 由法向向心方程给出。
-          if (tr.friction > 0) {
-            const mass = b.params.mass > 0 ? b.params.mass : 1;
-            const v2 = rt.state.vx * rt.state.vx + rt.state.vy * rt.state.vy;
-            const N = mass * (v2 / (ppm * dist) + world.phys.g * uy);
-            const tx = -uy, ty = ux;
-            const vt = rt.state.vx * tx + rt.state.vy * ty;
-            const dvMax = tr.friction * Math.abs(N) / mass * ppm * h;
-            if (Math.abs(vt) > 1e-9 && dvMax > 0) {
-              const dec = Math.min(Math.abs(vt), dvMax);
-              const sgn = Math.sign(vt);
-              rt.state.vx -= sgn * dec * tx;
-              rt.state.vy -= sgn * dec * ty;
+          const vn = rt.state.vx * normalX + rt.state.vy * normalY;
+          const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
+          if (smoothJoin) {
+            const speed = Math.hypot(rt.state.vx, rt.state.vy);
+            const dir = Math.sign(rt.state.vx * -uy + rt.state.vy * ux) || 1;
+            rt.state.vx = speed * dir * -uy;
+            rt.state.vy = speed * dir * ux;
+          } else if (vn < 0) {
+            const kick = guided ? 1 : 1 + tr.elasticity;
+            rt.state.vx -= kick * vn * normalX;
+            rt.state.vy -= kick * vn * normalY;
+          }
+          if (guided) {
+            curContacts.add(tr.el.id);
+            // 圆形滑轨的摩擦：切向摩擦力 f=μN；内侧 N=m(v²/R+g·uy)，外侧反号。
+            if (tr.friction > 0) {
+              const mass = b.params.mass > 0 ? b.params.mass : 1;
+              const v2 = rt.state.vx * rt.state.vx + rt.state.vy * rt.state.vy;
+              const radial = v2 / (ppm * target) + world.phys.g * uy;
+              const N = mass * (outerSide ? -radial : radial);
+              const tx = -uy, ty = ux;
+              const vt = rt.state.vx * tx + rt.state.vy * ty;
+              const dvMax = tr.friction * Math.abs(N) / mass * ppm * h;
+              if (Math.abs(vt) > 1e-9 && dvMax > 0) {
+                const dec = Math.min(Math.abs(vt), dvMax);
+                const sgn = Math.sign(vt);
+                rt.state.vx -= sgn * dec * tx;
+                rt.state.vy -= sgn * dec * ty;
+              }
             }
           }
           rt.landed = false;
@@ -636,6 +719,10 @@ export function advance(scene, runtime, dt, opts = {}) {
           }
         }
       }
+
+      // 记录本子步真正的平滑接触面。下一子步据此识别“沿轨道/接缝继续走”，
+      // 只把从自由飞行新撞上的表面按 elasticity 处理。
+      rt._trackContacts = curContacts;
 
       // 球间碰撞放在**子步内**（老师 2026-12-18：高速穿模）。
       // 每个球推进完这一子步后检查一次碰撞，越早处理越不会穿透。
