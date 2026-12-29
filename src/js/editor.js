@@ -1070,6 +1070,35 @@ export class Editor {
       ctx.setLineDash([]);
       ctx.stroke();
     }
+
+    // 轨道/传送带的轨迹（运行时竖直下落路径；与小球轨迹同样可设颜色）。
+    const supportStates = this.runtime?.kin?._supportStates;
+    if (supportStates instanceof Map) {
+      for (const [id, st] of supportStates) {
+        const trace = st?.trace;
+        if (!trace || trace.length < 2) continue;
+        const el = this.scene.elements.find((e) => e.id === id);
+        let color = el?.props?.traceColor || "rgba(143,180,217,0.55)";
+        if (/^#[0-9a-fA-F]{6}$/.test(color)) {
+          const n = parseInt(color.slice(1), 16);
+          color = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},0.7)`;
+        }
+        ctx.beginPath();
+        ctx.moveTo(trace[0].x, trace[0].y);
+        let lx = trace[0].x, ly = trace[0].y;
+        for (let i = 1; i < trace.length; i++) {
+          const p = trace[i];
+          if (Math.hypot(p.x - lx, p.y - ly) < 1 && i !== trace.length - 1) continue;
+          ctx.lineTo(p.x, p.y);
+          lx = p.x; ly = p.y;
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = TRACE_LINE_WIDTH * userScaleOf(el);
+        ctx.lineJoin = "round";
+        ctx.setLineDash([]);
+        ctx.stroke();
+      }
+    }
   }
 
   /**
@@ -1171,11 +1200,16 @@ export class Editor {
           }
         }
       } else if (ballShow) {
-        // 地面支持力：静止在地面上的球也应显示与重力平衡的 N。
+        // 地面支持力：贴在地面的球（包括正在滑动的球）都应显示 N。
         const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
         const radius = (el.props?.radius ?? 10) * userScaleOf(el);
-        if (b.landed && Math.abs(b.y + radius - groundY) < 2) {
+        if (Math.abs(b.y + radius - groundY) < 2) {
           forces.push({ fx: 0, fy: -m * g, color: FORCE_COLORS.N, label: "N" });
+          const groundEl = this.scene.elements.find((e) => e.type === "ground");
+          const mu = Number.isFinite(groundEl?.props?.friction) ? groundEl.props.friction : 0;
+          if (mu > 0 && Math.abs(b.vx) > 1e-6) {
+            forces.push({ fx: -Math.sign(b.vx) * mu * m * g, fy: 0, color: FORCE_COLORS.f, label: "f" });
+          }
         }
       }
       if (ballShow) {
@@ -1286,6 +1320,12 @@ export class Editor {
       if (surf.locked === true && surf.props?.anchored === true) continue;
       const m = Number.isFinite(surf.props?.mass) ? surf.props.mass : 1;
       arrow(surf.x, surf.y, 0, m * g, FORCE_COLORS.G, "G");
+      const st = this.runtime?.kin?._supportStates?.get(surf.id);
+      const bb = elementBounds(surf);
+      const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
+      if (st?.resting && Math.abs(bb.y + bb.h - groundY) < 1) {
+        arrow(surf.x, surf.y, 0, -m * g, FORCE_COLORS.N, "N");
+      }
     }
     ctx.restore();
   }
@@ -1388,7 +1428,6 @@ export class Editor {
     const m = el.props?.mass ?? 1;
     const r = (el.props?.radius ?? 10) * userScaleOf(el);
     for (const inc of this.scene.elements) {
-      if (inc.props?.collidable === false) continue;
       if (inc.type === "incline" || inc.type === "track") {
         const ang = (normAngleDeg(inc.props?.angle ?? 30) * Math.PI) / 180;
         const tx = Math.cos(ang), ty = -Math.sin(ang);
@@ -1449,7 +1488,7 @@ export class Editor {
             mu: inc.props?.friction ?? 0, el: inc, kind: "circular", normalForce,
           };
         }
-      } else if (inc.type === "ramp" && !el.props?.collidable) {
+      } else if (inc.type === "ramp") {
         // 动量守恒的斜槽：与 kinematics.buildWorld 的斜面段/末端水平段保持一致。
         const ang = ((inc.props?.angle ?? 30) * Math.PI) / 180;
         const rk = userScaleOf(inc);
@@ -2755,7 +2794,7 @@ export class Editor {
           nx = snapped.x; ny = snapped.y;
           el.x = nx;
           el.y = ny;
-          if (this.runtime?._supportStates instanceof Map) this.runtime._supportStates.delete(el.id);
+          if (this.runtime?.kin?._supportStates instanceof Map) this.runtime.kin._supportStates.delete(el.id);
           // 拖绳/杆的锚点：连着的小球随锚点平移相同偏移，保持原长
           const de = this.dragElement;
           if ((el.type === "rope" || el.type === "rod") && de.linked) {

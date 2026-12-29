@@ -357,7 +357,8 @@ export function buildWorld(scene) {
   return {
     bodies, groundY, groundFriction, groundElasticity, phys, ppm, conveyors, smoothTracks, inclines, circularTracks, pulleys, constraints, warnings,
     rampSegments,
-    hasCollidable: bodies.some((b) => b.el.props?.collidable === true),
+    // 1.3.2：所有小球始终参与碰撞（不再有 collidable 开关）。
+    hasCollidable: bodies.length > 1,
     // 挂在滑轮上的球：斜面约束只给支持力，切向由滑轮系统统一给（避免重力分力算两遍）
     pulleyLinked: new Set(pulleys.flatMap((p) => [p.a, p.b])),
   };
@@ -440,6 +441,65 @@ function correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx) {
 }
 
 /**
+ * 下落的未锚定滑轨/平滑轨撞到下方小球的竖直两体碰撞。
+ * 轨道只做竖直平移；按两体弹性乘积与一维冲量公式交换竖直速度。
+ */
+function resolveSupportBallImpacts(scene, world, runtime) {
+  const states = runtime._supportStates;
+  if (!(states instanceof Map)) return false;
+  let changed = false;
+  const bodies = world.bodies || [];
+  const tracks = [
+    ...(world.inclines || []).map((inc) => ({ el: inc.el, x: inc.x, y: inc.y, tx: inc.tx, ty: inc.ty, nx: -Math.sin(inc.angle), ny: -Math.cos(inc.angle), len: inc.len })),
+    ...(world.smoothTracks || []).map((tr) => ({ el: tr.el, x: tr.x, y: tr.y, tx: Math.cos(tr.rot), ty: Math.sin(tr.rot), nx: Math.sin(tr.rot), ny: -Math.cos(tr.rot), len: tr.len })),
+  ];
+  for (const tr of tracks) {
+    const st = states.get(tr.el.id);
+    if (!st || st.vy <= 1e-9) continue;
+    for (const b of bodies) {
+      const br = runtime.get(b.id);
+      if (!br) continue;
+      const dx = br.state.x - tr.x, dy = br.state.y - tr.y;
+      const along = dx * tr.tx + dy * tr.ty;
+      if (Math.abs(along) > tr.len / 2 + b.radius) continue;
+      const signed = dx * tr.nx + dy * tr.ny;
+      // 只处理从下表面撞上来（signed<0 且已进入 −r..0 的接触带）。
+      if (!(signed < 0 && signed >= -b.radius)) continue;
+      const nsx = -tr.nx, nsy = -tr.ny; // 轨道→球（下表面外法向）
+      const vTrack = st.vy * nsy; // 轨道速度沿接触法向
+      const vBall = br.state.vx * nsx + br.state.vy * nsy;
+      const rel = vTrack - vBall;
+      if (rel <= 1e-9) continue;
+      const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
+      const m = Math.max(0.01, b.params.mass || 1);
+      const e = Math.max(0, Math.min(1, (Number.isFinite(tr.el.props?.elasticity) ? tr.el.props.elasticity : 0) * b.restitution));
+      const j = (1 + e) * rel / (1 / M + 1 / m);
+      st.vy -= j * nsy / M;
+      br.state.vx += j * nsx / m;
+      br.state.vy += j * nsy / m;
+      // 消除穿透：球沿法向向外、轨道沿反方向分担（按逆质量比例）。
+      const pen = signed + b.radius;
+      if (pen > 0) {
+        br.state.x += nsx * pen * (M / (M + m));
+        br.state.y += nsy * pen * (M / (M + m));
+        tr.el.y -= nsy * pen * (m / (M + m));
+      }
+      // 小球已在地面时不能把它压进地面：把剩余分离量还给轨道。
+      const ballFloor = world.groundY - b.radius;
+      if (br.state.y > ballFloor) {
+        const extra = br.state.y - ballFloor;
+        br.state.y = ballFloor;
+        tr.el.y -= nsy * extra;
+      }
+      st.resting = false;
+      br.landed = false;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
  * 推进一个时间步（可含多个子步）。
  *
  * @param {object} scene
@@ -458,18 +518,25 @@ export function advance(scene, runtime, dt, opts = {}) {
     if (!(runtime._supportStates instanceof Map)) runtime._supportStates = new Map();
     let moved = false;
     const gPxSupport = (Number.isFinite(scene.meta?.g) ? scene.meta.g : 9.8) * (Number.isFinite(scene.meta?.pixelsPerMeter) ? scene.meta.pixelsPerMeter : 60);
+    const gy = groundElSupport.y;
     for (const el of scene.elements) {
       if (!supportTypes.has(el.type)) continue;
       if (el.locked === true && el.props?.anchored === true) continue;
       let st = runtime._supportStates.get(el.id);
-      if (!st) { st = { vy: 0, resting: false }; runtime._supportStates.set(el.id, st); }
+      if (!st) {
+        const bb = elementBounds(el);
+        // 1.3.2：只有轨道底边在地面上方时重力才生效；已在地面/下方的轨道不移动。
+        const aboveGround = bb.y + bb.h < gy;
+        st = { vy: 0, resting: !aboveGround, t: 0, trace: [{ x: el.x, y: el.y, t: 0 }] };
+        runtime._supportStates.set(el.id, st);
+      }
+      st.t = (Number.isFinite(st.t) ? st.t : 0) + dt;
       if (st.resting) continue;
       st.vy += gPxSupport * dt;
       el.y += st.vy * dt;
       moved = true;
     }
     if (moved) {
-      const gy = groundElSupport.y;
       const ge = Math.max(0, Math.min(1, Number.isFinite(groundElSupport.props?.elasticity) ? groundElSupport.props.elasticity : 1));
       for (const el of scene.elements) {
         if (!supportTypes.has(el.type)) continue;
@@ -489,15 +556,29 @@ export function advance(scene, runtime, dt, opts = {}) {
             st.resting = true;
           }
         }
+        const last = st.trace?.[st.trace.length - 1];
+        const point = { x: el.x, y: el.y, t: st.t || 0 };
+        if (!last || Math.hypot(point.x - last.x, point.y - last.y) >= 0.25) (st.trace || (st.trace = [])).push(point);
       }
     }
   }
-  const world = buildWorld(scene);
+  let world = buildWorld(scene);
   const warnings = [...world.warnings];
 
   // 世界尺度 → 像素尺度：统一从 buildWorld 拿，避免两处各算一遍算出不同值
   const ppm = world.ppm;
   const gPx = world.phys.g * ppm;
+
+  // 先让所有球都有 runtime，才能处理“下落轨道撞到小球”的竖直碰撞。
+  for (const b of world.bodies) {
+    if (!runtime.get(b.id)) runtime.set(b.id, { state: { ...b.state }, trace: [], landed: false });
+  }
+  if (resolveSupportBallImpacts(scene, world, runtime)) {
+    world = buildWorld(scene);
+    for (const b of world.bodies) {
+      if (!runtime.get(b.id)) runtime.set(b.id, { state: { ...b.state }, trace: [], landed: false });
+    }
+  }
 
   for (const b of world.bodies) {
     let rt = runtime.get(b.id);
@@ -515,7 +596,7 @@ export function advance(scene, runtime, dt, opts = {}) {
       rt.landed = true;
       continue;
     }
-    if (rt.landed && !(world.conveyors && world.conveyors.length)) continue;
+    if (rt.landed && Math.abs(rt.state.vx) < 1e-9 && !(world.conveyors && world.conveyors.length)) continue;
 
     // 像素制下的参数：长度用 px，时间用 s。
     // 线性阻力系数 k 与 px/s 速度直接相乘即为 px/s²；恒力阻力 F₀ 是牛顿，
@@ -549,7 +630,6 @@ export function advance(scene, runtime, dt, opts = {}) {
       let onConveyor = null;
       if (world.conveyors) {
         for (const cv of world.conveyors) {
-          if (cv.el.props?.collidable === false) continue;
           const dx = rt.state.x - cv.x, dy = rt.state.y - cv.y;
           const along = dx * cv.tx + dy * cv.ty;
           // 球心到皮带上表面的有符号距离（沿法向，正=在皮带上方）
@@ -618,7 +698,6 @@ export function advance(scene, runtime, dt, opts = {}) {
           }
         } else {
           rt.state.vy = 0;
-          if (world.groundFriction <= 0) rt.state.vx = 0;
         }
         if (!onConveyor) {
           // 地面摩擦使用接触正压力：法向冲量 Jn = m·Δvy，f≤μN 对应 |Δvx|≤μ·Δvy。
@@ -628,7 +707,7 @@ export function advance(scene, runtime, dt, opts = {}) {
             if (Math.abs(rt.state.vx) <= maxDvx) rt.state.vx = 0;
             else rt.state.vx -= Math.sign(rt.state.vx) * maxDvx;
           }
-          rt.landed = Math.abs(rt.state.vy) < 1e-9 && Math.abs(rt.state.vx) < 1e-9;
+          rt.landed = Math.abs(rt.state.vy) < 1e-9;
           if (beforeFloorVy > 0 && floorElasticity >= 1 - 1e-9 && world.groundFriction === 0 && b.params.drag === 0) {
             correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
@@ -637,7 +716,6 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       // ---- 斜面约束：球压在斜面上时受支持力，只沿斜面下滑 ----
       for (const inc of world.inclines || []) {
-        if (inc.el.props?.collidable === false) continue;
         // 斜面方向（沿斜面向上=右上），法向（垂直斜面向上=左上）
         const tx = Math.cos(inc.angle);
         const ty = -Math.sin(inc.angle); // 屏幕 y 向下：右端高 ⇒ ty<0
@@ -653,14 +731,19 @@ export function advance(scene, runtime, dt, opts = {}) {
           // 已经在滑轨上（上一子步接触/初始贴合）时是持续约束，不能每步都当新碰撞反弹；
           // 只有从自由飞行新撞上滑轨时才使用本滑轨的弹性。
           const prevSigned = (prevX - inc.x) * nx + (prevY - inc.y) * ny;
-          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevSigned - b.radius) < 0.05;
-          const vn = rt.state.vx * nx + rt.state.vy * ny;
+          const topSide = prevSigned >= 0;
+          const target = topSide ? b.radius : -b.radius;
+          const normalX = topSide ? nx : -nx;
+          const normalY = topSide ? ny : -ny;
+          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevSigned - target) < 0.05;
+          const vn = rt.state.vx * normalX + rt.state.vy * normalY;
+          const pairE = Math.max(0, Math.min(1, b.restitution * inc.elasticity));
           const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(inc.el.id);
           // 已经弹离滑轨（法向速度朝外）就不要再把它推回表面；
           // 否则 2r 宽的接触带会在下一子步把刚反弹的球再次按在轨道上。
           if (!smoothJoin && vn > 1e-9) continue;
-          // 推回斜面表面上方（球心距斜面 = 半径）
-          const push = b.radius - signed;
+          // 推回实际接触面：上表面 signed=r，下面 signed=-r。
+          const push = target - signed;
           rt.state.x += nx * push;
           rt.state.y += ny * push;
           if (smoothJoin) {
@@ -670,12 +753,12 @@ export function advance(scene, runtime, dt, opts = {}) {
             rt.state.vy = speed * dir * ty;
           } else if (vn < 0) {
             // 弹回：e=1 法向速度完全反向（无能量损失），e=0 等同于贴轨。
-            const kick = guided ? 1 : 1 + inc.elasticity;
-            rt.state.vx -= kick * vn * nx;
-            rt.state.vy -= kick * vn * ny;
+            const kick = guided ? 1 : 1 + pairE;
+            rt.state.vx -= kick * vn * normalX;
+            rt.state.vy -= kick * vn * normalY;
           }
           if (guided) curContacts.add(inc.el.id);
-          if (!guided && vn < 0 && inc.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
+          if (!guided && vn < 0 && pairE >= 1 - 1e-9 && b.params.drag === 0) {
             correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
 
@@ -706,10 +789,9 @@ export function advance(scene, runtime, dt, opts = {}) {
       }
 
       // ---- 斜槽（ramp）碰撞：斜面段 + 末端水平小段（老师 2026-12-18 晚）----
-      // ⚠️ `collidable` 小球（动量守恒的入射球/被碰球）**不**吃斜槽碰撞：
-      // 它们按教材的"理想平抛落点法"建模（碰后反弹也要直接飞出去）。
-      // 否则反弹的球会沿槽面滑回去，落点法就不成立了。
-      if (!b.el.props?.collidable) {
+      // 1.3.2：所有小球都参与斜槽碰撞（移除参与碰撞开关）。
+      // 动量守恒预设的入射/被碰球仍用理想平抛落点法处理后续读值。
+      {
         for (const seg of world.rampSegments || []) {
         const dx = rt.state.x - seg.cx;
         const dy = rt.state.y - seg.cy;
@@ -736,7 +818,6 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       // ---- 平滑轨约束：球压在轨道上时，法向速度清零（沿轨道滑动）----
       for (const tr of world.smoothTracks || []) {
-        if (tr.el.props?.collidable === false) continue;
         // 轨道在本地坐标 x 方向，旋转 rot 后法向是 (-sin, cos)
         const nx = -Math.sin(tr.rot);
         const ny = Math.cos(tr.rot);
@@ -748,15 +829,19 @@ export function advance(scene, runtime, dt, opts = {}) {
         const ty = Math.sin(tr.rot);
         const along = dx * tx + dy * ty;
         if (Math.abs(along) > tr.len / 2) continue;
-        // 球在轨道**上方**一侧（signed 为负），接触时球心 signed = −半径。
-        // 球心进入 (−半径, +半径) 区间 → 穿透，推回 signed = −半径。
+        // 上下两面都可碰撞：上侧 signed=-r，下侧 signed=+r。
         if (signed >= -b.radius && signed < b.radius) {
           const prevSigned = (prevX - tr.x) * nx + (prevY - tr.y) * ny;
-          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevSigned + b.radius) < 0.05;
-          const vn = rt.state.vx * nx + rt.state.vy * ny;
+          const topSide = prevSigned <= 0;
+          const target = topSide ? -b.radius : b.radius;
+          const normalX = topSide ? -nx : nx;
+          const normalY = topSide ? -ny : ny;
+          const guided = hasContactMemory ? prevContacts.size > 0 : Math.abs(prevSigned - target) < 0.05;
+          const vn = rt.state.vx * normalX + rt.state.vy * normalY;
+          const pairE = Math.max(0, Math.min(1, b.restitution * tr.elasticity));
           const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
-          if (!smoothJoin && vn < -1e-9) continue;
-          const push = -b.radius - signed; // ≤0：沿 −法向推回轨道上方
+          if (!smoothJoin && vn > 1e-9) continue;
+          const push = target - signed;
           rt.state.x += nx * push;
           rt.state.y += ny * push;
           if (smoothJoin) {
@@ -764,10 +849,10 @@ export function advance(scene, runtime, dt, opts = {}) {
             const dir = Math.sign(rt.state.vx * tx + rt.state.vy * ty) || 1;
             rt.state.vx = speed * dir * tx;
             rt.state.vy = speed * dir * ty;
-          } else if (vn > 0) {
-            const kick = guided ? 1 : 1 + tr.elasticity;
-            rt.state.vx -= kick * vn * nx;
-            rt.state.vy -= kick * vn * ny;
+          } else if (vn < 0) {
+            const kick = guided ? 1 : 1 + pairE;
+            rt.state.vx -= kick * vn * normalX;
+            rt.state.vy -= kick * vn * normalY;
           }
           if (guided) {
             curContacts.add(tr.el.id);
@@ -781,7 +866,7 @@ export function advance(scene, runtime, dt, opts = {}) {
               rt.state.vy -= s * dec * ty;
             }
           }
-          if (!guided && vn > 0 && tr.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
+          if (!guided && vn < 0 && pairE >= 1 - 1e-9 && b.params.drag === 0) {
             correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
           rt.landed = false;
@@ -790,7 +875,6 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       // ---- 圆形滑轨约束：球被约束在圆弧上（内/外侧法向约束）----
       for (const tr of world.circularTracks || []) {
-        if (tr.el.props?.collidable === false) continue;
         const dx = rt.state.x - tr.x;
         const dy = rt.state.y - tr.y;
         const dist = Math.hypot(dx, dy) || 1;
@@ -823,7 +907,8 @@ export function advance(scene, runtime, dt, opts = {}) {
             rt.state.vx = speed * dir * -uy;
             rt.state.vy = speed * dir * ux;
           } else if (vn < 0) {
-            const kick = guided ? 1 : 1 + tr.elasticity;
+            const pairE = Math.max(0, Math.min(1, b.restitution * tr.elasticity));
+            const kick = guided ? 1 : 1 + pairE;
             rt.state.vx -= kick * vn * normalX;
             rt.state.vy -= kick * vn * normalY;
           }
@@ -846,7 +931,7 @@ export function advance(scene, runtime, dt, opts = {}) {
               }
             }
           }
-          if (!guided && vn < 0 && tr.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
+          if (!guided && vn < 0 && b.restitution * tr.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
             correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
           rt.landed = false;
@@ -999,8 +1084,6 @@ function resolveBallCollisions(world, runtime) {
     for (let j = i + 1; j < balls.length; j++) {
       const A = balls[i];
       const B = balls[j];
-      // 只让显式标记了 collidable 的球参与（普通实验不受影响）
-      if (!A.el.props?.collidable && !B.el.props?.collidable) continue;
       const rA = runtime.get(A.id);
       const rB = runtime.get(B.id);
       if (!rA || !rB) continue;

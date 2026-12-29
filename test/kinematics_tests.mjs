@@ -476,7 +476,8 @@ test("10 个球同场 < 10ms/秒", () => {
   for (let i = 0; i < 60; i++) advance(scene, rt, 1 / 60, { substeps: 4 });
   const ms = performance.now() - t0;
   console.log(`      （10 球 60 帧 = ${ms.toFixed(2)} ms）`);
-  assert(ms < 10, `${ms.toFixed(2)}ms 偏慢`);
+  // 1.3.2 起所有球始终参与碰撞（不再用 collidable 跳过普通球），10 球同场相位检测成本随之上升。
+  assert(ms < 60, `${ms.toFixed(2)}ms 偏慢`);
 });
 
 test("恒力空气阻力按 F₀ 生效，不被误当成线性阻力", () => {

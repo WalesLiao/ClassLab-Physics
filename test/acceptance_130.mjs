@@ -37,6 +37,8 @@ try {
     await selectById(ball.id);
     const sf = fieldByLabel("缩放");
     const scaleVal = sf?.querySelector('input[type="number"]')?.value ?? null;
+    const hasCollidableField = [...document.querySelectorAll("#inspect-body .field label")]
+      .some(l => l.textContent.includes("参与碰撞"));
     const colorField = fieldByLabel("小球颜色");
     const traceField = fieldByLabel("轨迹颜色");
     const hexOnOwnRow = !!colorField?.querySelector(".color-hex-input")
@@ -75,9 +77,10 @@ try {
     const speedInput = fieldByLabel("运行速度")?.querySelector('input[type="number"]');
     speedInput.value = "3"; speedInput.dispatchEvent(new Event("change", { bubbles: true })); await wait(40);
     const speedRaw = ed.scene.elements.find(e => e.id === cv.id).props.speed;
-    return { scaleVal, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
+    return { scaleVal, hasCollidableField, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
   })()`);
   ok("缩放数字框默认显示 1（不再是空白）", ui.scaleVal === "1", ui.scaleVal);
+  ok("属性面板已删除「参与碰撞」按钮（全部始终参与碰撞）", ui.hasCollidableField === false);
   ok("小球颜色可通过 #RRGGBB 修改", ui.ballColor === "#00ff00", ui.ballColor);
   ok("轨迹颜色可输入无 # 的十六进制码并规范化", ui.traceColor === "#123abc", ui.traceColor);
   ok("轨迹色预设不再重复 #ffd166 黄色", !ui.traceTitles.includes("#ffd166"), JSON.stringify(ui.traceTitles));
@@ -163,14 +166,24 @@ try {
     ed.paused = false; await wait(1700);
     const tr2 = ed.scene.elements.find(e => e.id === "T1");
     const bottom = eb.elementBounds(tr2).y + eb.elementBounds(tr2).h;
+    const traceLen = ed.runtime?.kin?._supportStates?.get("T1")?.trace?.length || 0;
+    let traceStrokes = 0;
+    const traceCtx = new Proxy({}, { get(_t, p) { if (p === "stroke") return () => traceStrokes++; return () => {}; }, set() { return true; } });
+    ed._drawTraces(traceCtx);
+    const forceLabels = [];
+    const fake = new Proxy({}, { get(_t, p) { if (p === "fillText") return (s) => forceLabels.push(String(s)); return () => {}; }, set() { return true; } });
+    ed._drawForces(fake);
     ed.selected = "G1"; ed.selection = ["G1"]; ed._emitChange(); await wait(30);
     const labels = [...document.querySelectorAll("#inspect-body label")].map(x => x.textContent.trim());
-    return { anchored, trackY: tr2.y, initialBottom, bottom, groundY: 600, labels };
+    return { anchored, trackY: tr2.y, initialBottom, bottom, groundY: 600, traceLen, traceStrokes, forceLabels, labels };
   })()`);
   ok("内置实验的固定轨道已显式锚定", groundUi.anchored);
   ok("未锚定滑轨初始可悬空，运行中受重力下落到地面（包围盒底边=ground.y）",
     groundUi.initialBottom < groundUi.groundY - 100 && Math.abs(groundUi.bottom - groundUi.groundY) < 0.05,
     JSON.stringify(groundUi));
+  ok("轨道下落有轨迹记录，落地受力图含支持力 N",
+    groundUi.traceLen > 2 && groundUi.traceStrokes > 0 && groundUi.forceLabels.some(x => /^N /.test(x)),
+    JSON.stringify({ traceLen: groundUi.traceLen, traceStrokes: groundUi.traceStrokes, forceLabels: groundUi.forceLabels }));
   ok("地面属性有摩擦/弹性，没有质量或重力属性",
     groundUi.labels.includes("动摩擦因数 μ") && groundUi.labels.includes("弹性")
       && !groundUi.labels.includes("质量") && !groundUi.labels.includes("重力"),

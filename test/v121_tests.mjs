@@ -54,7 +54,7 @@ test("滑轨法向撞击：弹性 1 不损耗速度，弹性 0 贴合不反弹",
     const s = makeScene([
       elem("track", "T1", 400, 360, { length: 400, angle: 0, friction: 0, elasticity }),
       // 放到真实接触半径内（旧测试放在 1.5r 处，1.3.0 已不再提前吸附）
-      elem("ball", "b1", 400, 351, { v0: 1, angle: -90, mass: 1, radius: 10 }),
+    elem("ball", "b1", 400, 351, { v0: 1, angle: -90, mass: 1, radius: 10, restitution: 1 }),
     ], { g: 0 });
     const { rt } = runtime(s);
     advance(s, rt, 1 / 240, { substeps: 1 });
@@ -72,7 +72,7 @@ test("track / smoothTrack 弹性 1 会真正多次反弹（不再被接触带锁
   for (const type of ["track", "smoothTrack"]) {
     const s = makeScene([
       elem(type, "S1", 400, 400, { length: 300, rot: 0, angle: 0, friction: 0, elasticity: 1 }),
-      elem("ball", "b1", 400, 200, { v0: 0, angle: 0, mass: 1, radius: 10 }),
+    elem("ball", "b1", 400, 200, { v0: 0, angle: 0, mass: 1, radius: 10, restitution: 1 }),
     ]);
     const { rt } = runtime(s);
     let changes = 0, prevVy = 0;
@@ -170,7 +170,7 @@ console.log("\n── 圆形滑轨内外侧与缩略图边界 ──────
 test("外侧撞击保持在 rho=R+r，不瞬移到内圈", () => {
   const s = makeScene([
     elem("circularTrack", "C1", 400, 300, { radius: 120, arcStart: 0, arcEnd: 360, friction: 0, elasticity: 1 }),
-    elem("ball", "b1", 400, 425, { v0: 1, angle: 90, mass: 1, radius: 10 }),
+    elem("ball", "b1", 400, 425, { v0: 1, angle: 90, mass: 1, radius: 10, restitution: 1 }),
   ], { g: 0 });
   const { rt } = runtime(s);
   advance(s, rt, 1 / 240, { substeps: 1 });
@@ -183,7 +183,7 @@ test("外侧撞击保持在 rho=R+r，不瞬移到内圈", () => {
 test("内侧撞击留在内圈并弹性反弹（R-r）", () => {
   const s = makeScene([
     elem("circularTrack", "C1", 400, 300, { radius: 120, arcStart: 0, arcEnd: 360, friction: 0, elasticity: 1 }),
-    elem("ball", "b1", 400, 405, { v0: 1, angle: -90, mass: 1, radius: 10 }),
+    elem("ball", "b1", 400, 405, { v0: 1, angle: -90, mass: 1, radius: 10, restitution: 1 }),
   ], { g: 0 });
   const { rt } = runtime(s);
   for (let i = 0; i < 20; i++) advance(s, rt, 1 / 240, { substeps: 1 });
