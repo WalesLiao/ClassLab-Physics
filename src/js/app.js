@@ -681,7 +681,6 @@ function fieldsFor(el) {
     f.push({ key: "r", label: "阻值", unit: "Ω", min: 0, max: 1000, step: 1 });
   } else if (el.type === "rheostat") {
     f.push({ key: "rMax", label: "最大阻值", unit: "Ω", min: 1, max: 200, step: 1 });
-    f.push({ key: "ratio", label: "滑片比例", unit: "", min: 0, max: 1, step: 0.01, pct: true });
     f.push({ key: "__rAccess", label: "接入电阻", unit: "Ω", min: 0, max: Math.max(1, Number(p.rMax) || 20), step: 0.1, rheostatR: true });
   } else if (el.type === "resistanceBox") {
     // 电阻箱：整数步进（旋钮就是一格一格拧的）
@@ -997,17 +996,23 @@ function renderField(el, spec) {
       editor._emitChange();
       renderInspector();
     });
-    row.appendChild(hx);
+    const hexRow = document.createElement("div");
+    hexRow.className = "row color-hex-row";
+    hexRow.appendChild(hx);
+    wrap.appendChild(row);
+    wrap.appendChild(hexRow);
   } else if (spec.rheostatR) {
     // 滑动变阻器接入电阻 = rMax × ratio；滑块只是 ratio 的派生显示，不新增冗余状态。
     const maxR = Math.max(0, Number(el.props.rMax) || 20);
     const curR = maxR * Math.min(1, Math.max(0, Number(el.props.ratio) || 0));
     const num = document.createElement("input");
     num.type = "number";
+    num.className = "rheostat-r-num";
     num.min = 0; num.max = maxR; num.step = 0.1;
     num.value = Number(curR.toFixed(2));
     const rng = document.createElement("input");
     rng.type = "range";
+    rng.className = "rheostat-r-range";
     rng.min = 0; rng.max = maxR; rng.step = 0.1;
     rng.value = Number(curR.toFixed(2));
     const applyR = (value) => {
@@ -1216,6 +1221,15 @@ function renderField(el, spec) {
         if (el.type === "laser" || el.type === "glassBlock" || el.type === "doubleSlit" || el.type === "opticalScreen") {
           schedulePanelRefresh();
         }
+        // 滑动变阻器改最大阻值：保持 ratio，接入电阻 R=rMax×ratio 随 rMax 变；同步派生滑块上限/当前值。
+        if (el.type === "rheostat" && spec.key === "rMax") {
+          const ratio = Math.min(1, Math.max(0, Number(el.props.ratio) || 0));
+          const R = Number(el.props.rMax) * ratio;
+          const rn = document.querySelector("#inspect-body .rheostat-r-num");
+          const rr = document.querySelector("#inspect-body .rheostat-r-range");
+          if (rn) rn.value = Number(R.toFixed(2));
+          if (rr) { rr.max = Number(el.props.rMax); rr.value = Number(R.toFixed(2)); }
+        }
         if (el.type === "incline" || el.type === "track" || el.type === "pulley") {
           syncNewtonTrack(el, spec.key);
           if (spec.key === "angle" || spec.key === "inclination") realignBallsForAngleChange(beforeVal);
@@ -1228,6 +1242,9 @@ function renderField(el, spec) {
       });
       // 滑块的"开始拖动"才记一次撤销，避免拖一次记 100 条
       rng.addEventListener("pointerdown", () => editor._mark(`slide:${el.id}:${spec.key}`));
+      rng.addEventListener("change", () => {
+        if (el.type === "rheostat" && spec.key === "rMax") renderInspector();
+      });
       row.appendChild(rng);
     }
 
@@ -1237,7 +1254,7 @@ function renderField(el, spec) {
     row.appendChild(unit);
   }
 
-  wrap.appendChild(row);
+  if (!row.parentNode) wrap.appendChild(row);
   return wrap;
 }
 
@@ -1849,7 +1866,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.3.1";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2150,7 +2167,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.3.0-hd2";
+  img.src = "assets/logo.ico?v=1.3.1-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2625,7 +2642,7 @@ const TUTORIAL_FUNCTIONS = [
 const ELEMENT_GUIDE = {
   dcSource: "直流电源：提供电动势（V）和可选内阻（Ω）。画成实物干电池，正极铜帽在左端。",
   resistor: "定值电阻：阻值（Ω），参与串联/并联和欧姆定律。",
-  rheostat: "滑动变阻器：最大阻值、滑片比例、接入电阻（Ω）滑块；拖动接入电阻即同步滑片比例，电路实时重算。",
+  rheostat: "滑动变阻器：最大阻值、接入电阻（Ω）滑块；内部滑片比例已隐藏，拖动接入电阻即自动同步，改最大阻值时滑块上限与当前接入电阻同步更新。",
   lamp: "小灯泡：额定电压（V）、额定电阻（Ω）、冷态电阻比、非线性电阻开关；实际电阻随电压变化。",
   led: "发光二极管：导通电压（V）、颜色；单向导电，正向连接（左长脚接电源正极）才发光。",
   switch: "开关：闭合时导通，断开时断路。",
@@ -3171,7 +3188,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.3.0",
+  version: "1.3.1",
   buildPreset,
   defaultProps,
   records,

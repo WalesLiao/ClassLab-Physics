@@ -1,5 +1,5 @@
 /**
- * 1.3.0 定向验收：scale、颜色、物理单位、变阻器滑块、端点吸附、线宽随元件缩放。
+ * 1.3.x 定向验收：scale、颜色、物理单位、变阻器滑块、端点吸附、轨道落地。
  * 用法：node test/acceptance_130.mjs
  */
 import { launch, sleep } from "./cdp.mjs";
@@ -39,6 +39,8 @@ try {
     const scaleVal = sf?.querySelector('input[type="number"]')?.value ?? null;
     const colorField = fieldByLabel("小球颜色");
     const traceField = fieldByLabel("轨迹颜色");
+    const hexOnOwnRow = !!colorField?.querySelector(".color-hex-input")
+      && colorField.querySelector(".color-hex-input").closest(".row") !== colorField.querySelector(".color-swatch")?.closest(".row");
     const traceTitles = [...(traceField?.querySelectorAll(".color-swatch") || [])].map(x => x.title);
     const hexes = [...document.querySelectorAll("#inspect-body .color-hex-input")];
     const colorHex = colorField?.querySelector(".color-hex-input");
@@ -73,12 +75,13 @@ try {
     const speedInput = fieldByLabel("运行速度")?.querySelector('input[type="number"]');
     speedInput.value = "3"; speedInput.dispatchEvent(new Event("change", { bubbles: true })); await wait(40);
     const speedRaw = ed.scene.elements.find(e => e.id === cv.id).props.speed;
-    return { scaleVal, traceTitles, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
+    return { scaleVal, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
   })()`);
   ok("缩放数字框默认显示 1（不再是空白）", ui.scaleVal === "1", ui.scaleVal);
   ok("小球颜色可通过 #RRGGBB 修改", ui.ballColor === "#00ff00", ui.ballColor);
   ok("轨迹颜色可输入无 # 的十六进制码并规范化", ui.traceColor === "#123abc", ui.traceColor);
   ok("轨迹色预设不再重复 #ffd166 黄色", !ui.traceTitles.includes("#ffd166"), JSON.stringify(ui.traceTitles));
+  ok("十六进制颜色输入在色块下一行", ui.hexOnOwnRow === true);
   ok("轨道长度显示 m，值按 ppm 换算；输入 4m 写回 240px",
     ui.lenUnit === "m" && Math.abs(ui.lenBefore - ui.lenRaw / ui.ppm) < 0.01 && Math.abs(ui.lenAfter - 240) < 1,
     JSON.stringify({ unit: ui.lenUnit, before: ui.lenBefore, raw: ui.lenRaw, ppm: ui.ppm, after: ui.lenAfter }));
@@ -104,6 +107,20 @@ try {
     await wait(30);
     const rh2 = ed.scene.elements.find(e => e.type === "rheostat");
     const after = { ratio: rh2.props.ratio, rMax: rh2.props.rMax };
+    const rMaxField = [...document.querySelectorAll("#inspect-body .field")]
+      .find(f => (f.querySelector("label")?.textContent || "").trim() === "最大阻值");
+    const rMaxInput = rMaxField?.querySelector('input[type="number"]');
+    if (rMaxInput) { rMaxInput.value = "40"; rMaxInput.dispatchEvent(new Event("change", { bubbles: true })); }
+    await wait(80);
+    const rh3 = ed.scene.elements.find(e => e.type === "rheostat");
+    const rAccessField = [...document.querySelectorAll("#inspect-body .field")]
+      .find(f => (f.querySelector("label")?.textContent || "").trim() === "接入电阻");
+    const rAccessRange = rAccessField?.querySelector('input[type="range"]');
+    const afterMax = {
+      rMax: rh3.props.rMax, ratio: rh3.props.ratio,
+      value: rAccessRange?.value, max: rAccessRange?.max,
+      labels: [...document.querySelectorAll("#inspect-body label")].map(x => x.textContent.trim()),
+    };
 
     const base = window.__classlab.buildPreset("projectile");
     const mk = (type, id, x, y, props) => ({ id, type, x, y, rot: 0, label: id, props: { ...window.__classlab.defaultProps(type), ...props }, terminals: [], style: {} });
@@ -114,12 +131,16 @@ try {
     ed.loadScene(base); await wait(30);
     const t2 = ed.scene.elements.find(e => e.id === "T2");
     const snap = ed._snapRailToNeighbors(t2, 510, 300, 12);
-    return { before, after, snap };
+    return { before, after, afterMax, snap };
   })()`);
   ok("变阻器属性有接入电阻滑块，默认 R=10Ω、max=20",
     ui2.before && ui2.before.value === "10" && ui2.before.max === "20", JSON.stringify(ui2.before));
   ok("拖电阻滑块到 5Ω 会写回 ratio=0.25",
     ui2.after && Math.abs(ui2.after.ratio - 0.25) < 1e-9 && ui2.after.rMax === 20, JSON.stringify(ui2.after));
+  ok("最大阻值改 40Ω 后接入电阻同步为 10Ω、滑块上限 40、且不显示滑片比例",
+    Math.abs(ui2.afterMax.rMax - 40) < 1e-9 && Math.abs(ui2.afterMax.ratio - 0.25) < 1e-9
+      && Number(ui2.afterMax.value) === 10 && Number(ui2.afterMax.max) === 40
+      && !ui2.afterMax.labels.includes("滑片比例"), JSON.stringify(ui2.afterMax));
   ok("滑轨拖到距相邻端点 10px 时自动吸附到 x=500",
     ui2.snap?.snapped === true && Math.abs(ui2.snap.x - 500) < 1e-6, JSON.stringify(ui2.snap));
 
@@ -135,17 +156,21 @@ try {
       mk("ground", "G1", 640, 600, { length: 2000 }),
       mk("track", "T1", 400, 100, { length: 280, angle: 0, scale: 1.5, showForces: true }),
     ];
-    ed.loadScene(custom); ed.resetSimulation(); await wait(40);
+    ed.loadScene(custom); ed.paused = true; await wait(30);
     const tr = ed.scene.elements.find(e => e.id === "T1");
-    const bb = (await import("./src/js/render/elements.js")).elementBounds(tr);
-    const bottom = bb.y + bb.h;
+    const eb = await import("./src/js/render/elements.js");
+    const initialBottom = eb.elementBounds(tr).y + eb.elementBounds(tr).h;
+    ed.paused = false; await wait(1700);
+    const tr2 = ed.scene.elements.find(e => e.id === "T1");
+    const bottom = eb.elementBounds(tr2).y + eb.elementBounds(tr2).h;
     ed.selected = "G1"; ed.selection = ["G1"]; ed._emitChange(); await wait(30);
     const labels = [...document.querySelectorAll("#inspect-body label")].map(x => x.textContent.trim());
-    return { anchored, trackY: tr.y, bottom, groundY: 600, labels };
+    return { anchored, trackY: tr2.y, initialBottom, bottom, groundY: 600, labels };
   })()`);
   ok("内置实验的固定轨道已显式锚定", groundUi.anchored);
-  ok("未锚定滑轨在加载/复位时自动落到地面（包围盒底边=ground.y）",
-    Math.abs(groundUi.bottom - groundUi.groundY) < 0.01, JSON.stringify(groundUi));
+  ok("未锚定滑轨初始可悬空，运行中受重力下落到地面（包围盒底边=ground.y）",
+    groundUi.initialBottom < groundUi.groundY - 100 && Math.abs(groundUi.bottom - groundUi.groundY) < 0.05,
+    JSON.stringify(groundUi));
   ok("地面属性有摩擦/弹性，没有质量或重力属性",
     groundUi.labels.includes("动摩擦因数 μ") && groundUi.labels.includes("弹性")
       && !groundUi.labels.includes("质量") && !groundUi.labels.includes("重力"),
@@ -193,4 +218,4 @@ try {
 
 console.log(`\n通过 ${pass}  失败 ${fail}`);
 if (fail) process.exitCode = 1;
-else console.log("1.3.0 定向浏览器验收通过 ✓");
+else console.log("1.3.x 定向浏览器验收通过 ✓");

@@ -70,7 +70,7 @@ Step "unit: wires" { & $node "test\wire_tests.mjs" }
 
 Step "unit: 1.2.1 elasticity/conveyor angle/circle/arc" { & $node "test\v121_tests.mjs" }
 
-Step "unit: 1.3.0 scale/energy/ground/tracks" { & $node "test\v130_tests.mjs" }
+Step "unit: 1.3.x scale/energy/ground/tracks" { & $node "test\v130_tests.mjs" }
 
 # 4. zip cross-implementation
 Step "zip interop (python zipfile)" { & $py "test\zip_interop.py" }
@@ -125,7 +125,7 @@ Clear-Browsers
 Step "1.2.1 feature acceptance (real Edge + CDP)" { & $node "test\acceptance_121.mjs" }
 Clear-Browsers
 
-Step "1.3.0 feature acceptance (real Edge + CDP)" { & $node "test\acceptance_130.mjs" }
+Step "1.3.x feature acceptance (real Edge + CDP)" { & $node "test\acceptance_130.mjs" }
 Clear-Browsers
 
 Write-Host ""

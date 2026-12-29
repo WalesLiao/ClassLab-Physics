@@ -23,6 +23,7 @@
  */
 
 import { normalizeArcRange, userScaleOf } from "./geometry.js";
+import { elementBounds } from "../render/elements.js";
 
 /** 默认重力加速度（m/s²） */
 export const G = 9.8;
@@ -425,6 +426,20 @@ function findRailJoint(world, state, contacts, radius) {
 }
 
 /**
+ * 弹性 1 的无耗散接触：用本子步起点能量校正离散吸附造成的微小速度漂移。
+ * 仅用于无空气阻力、无摩擦、完全弹性反弹；方向保持反射后的方向。
+ */
+function correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx) {
+  const speed = Math.hypot(rt.state.vx, rt.state.vy);
+  if (speed < 1e-9) return;
+  const target2 = prevVx * prevVx + prevVy * prevVy + 2 * gPx * (rt.state.y - prevY);
+  if (!(target2 > 0)) return;
+  const k = Math.sqrt(target2) / speed;
+  rt.state.vx *= k;
+  rt.state.vy *= k;
+}
+
+/**
  * 推进一个时间步（可含多个子步）。
  *
  * @param {object} scene
@@ -436,6 +451,47 @@ function findRailJoint(world, state, contacts, radius) {
 export function advance(scene, runtime, dt, opts = {}) {
   const substeps = Math.max(1, Math.round(opts.substeps ?? 4));
   const h = dt / substeps;
+  // 轨道类受重力：只有有地面的场景才启用（无地面时保留搭台/测试场景的静态轨道）。
+  const groundElSupport = scene.elements.find((e) => e.type === "ground");
+  const supportTypes = new Set(["track", "incline", "smoothTrack", "circularTrack", "conveyor"]);
+  if (groundElSupport) {
+    if (!(runtime._supportStates instanceof Map)) runtime._supportStates = new Map();
+    let moved = false;
+    const gPxSupport = (Number.isFinite(scene.meta?.g) ? scene.meta.g : 9.8) * (Number.isFinite(scene.meta?.pixelsPerMeter) ? scene.meta.pixelsPerMeter : 60);
+    for (const el of scene.elements) {
+      if (!supportTypes.has(el.type)) continue;
+      if (el.locked === true && el.props?.anchored === true) continue;
+      let st = runtime._supportStates.get(el.id);
+      if (!st) { st = { vy: 0, resting: false }; runtime._supportStates.set(el.id, st); }
+      if (st.resting) continue;
+      st.vy += gPxSupport * dt;
+      el.y += st.vy * dt;
+      moved = true;
+    }
+    if (moved) {
+      const gy = groundElSupport.y;
+      const ge = Math.max(0, Math.min(1, Number.isFinite(groundElSupport.props?.elasticity) ? groundElSupport.props.elasticity : 1));
+      for (const el of scene.elements) {
+        if (!supportTypes.has(el.type)) continue;
+        if (el.locked === true && el.props?.anchored === true) continue;
+        const st = runtime._supportStates.get(el.id);
+        if (!st || st.resting) continue;
+        const bb = elementBounds(el);
+        const bottom = bb.y + bb.h;
+        if (bottom >= gy) {
+          el.y -= bottom - gy;
+          const e = Math.max(0, Math.min(1, (Number.isFinite(el.props?.elasticity) ? el.props.elasticity : 0) * ge));
+          if (e > 0 && st.vy > 0) {
+            st.vy = -st.vy * e;
+            if (Math.abs(st.vy) < 20) { st.vy = 0; st.resting = true; }
+          } else {
+            st.vy = 0;
+            st.resting = true;
+          }
+        }
+      }
+    }
+  }
   const world = buildWorld(scene);
   const warnings = [...world.warnings];
 
@@ -469,6 +525,7 @@ export function advance(scene, runtime, dt, opts = {}) {
 
     for (let k = 0; k < substeps; k++) {
       const prevX = rt.state.x, prevY = rt.state.y;
+      const prevVx = rt.state.vx, prevVy = rt.state.vy;
       const hasContactMemory = rt._trackContacts instanceof Set;
       const prevContacts = rt._trackContacts instanceof Set ? rt._trackContacts : new Set();
       const curContacts = new Set();
@@ -572,6 +629,9 @@ export function advance(scene, runtime, dt, opts = {}) {
             else rt.state.vx -= Math.sign(rt.state.vx) * maxDvx;
           }
           rt.landed = Math.abs(rt.state.vy) < 1e-9 && Math.abs(rt.state.vx) < 1e-9;
+          if (beforeFloorVy > 0 && floorElasticity >= 1 - 1e-9 && world.groundFriction === 0 && b.params.drag === 0) {
+            correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
+          }
         }
       }
 
@@ -615,6 +675,9 @@ export function advance(scene, runtime, dt, opts = {}) {
             rt.state.vy -= kick * vn * ny;
           }
           if (guided) curContacts.add(inc.el.id);
+          if (!guided && vn < 0 && inc.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
+            correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
+          }
 
           const linkedToPulley = world.pulleyLinked?.has(b.id);
           if (guided && linkedToPulley) {
@@ -718,6 +781,9 @@ export function advance(scene, runtime, dt, opts = {}) {
               rt.state.vy -= s * dec * ty;
             }
           }
+          if (!guided && vn > 0 && tr.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
+            correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
+          }
           rt.landed = false;
         }
       }
@@ -779,6 +845,9 @@ export function advance(scene, runtime, dt, opts = {}) {
                 rt.state.vy -= sgn * dec * ty;
               }
             }
+          }
+          if (!guided && vn < 0 && tr.elasticity >= 1 - 1e-9 && b.params.drag === 0) {
+            correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
           rt.landed = false;
         }

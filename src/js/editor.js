@@ -253,7 +253,6 @@ export class Editor {
 
   /** 重建运行态（换场景、复位、撤销后都要做） */
   _resetSim() {
-    if (this.scene) this._seatMechanicsOnGround();
     this.runtime = createRuntime(this.scene);
     this.domain = this.runtime.domain;
     this.states = this.runtime.circuitStates;
@@ -2754,17 +2753,9 @@ export class Editor {
           // 滑轨/传送带端点自动吸附：只对齐中心坐标，不改变缩放/角度。
           const snapped = this._snapRailToNeighbors(el, nx, ny);
           nx = snapped.x; ny = snapped.y;
-          // 未锚定的力学轨道不得浮空：拖动时底边自动贴住地面。
-          if (["track", "incline", "smoothTrack", "circularTrack", "conveyor"].includes(el.type) &&
-              !(el.locked === true && el.props?.anchored === true)) {
-            const gy = this._groundYForMechanics();
-            if (gy !== null) {
-              const bb = elementBounds({ ...el, x: nx, y: ny });
-              ny += gy - (bb.y + bb.h);
-            }
-          }
           el.x = nx;
           el.y = ny;
+          if (this.runtime?._supportStates instanceof Map) this.runtime._supportStates.delete(el.id);
           // 拖绳/杆的锚点：连着的小球随锚点平移相同偏移，保持原长
           const de = this.dragElement;
           if ((el.type === "rope" || el.type === "rod") && de.linked) {

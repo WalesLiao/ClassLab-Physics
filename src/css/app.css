@@ -576,6 +576,7 @@ html, body {
   font: 11px ui-monospace, monospace;
 }
 .color-hex-input.invalid { border-color: var(--danger); }
+.color-hex-row { margin-top: 4px; }
 
 /* 应用内信息弹窗（老师 2026-12-19：不用浏览器 alert） */
 /* 玻璃砖自定义多边形绘制：类似弹窗的遮罩，只有画布和“完成绘制”条可交互（老师 2026-12-19 晚） */

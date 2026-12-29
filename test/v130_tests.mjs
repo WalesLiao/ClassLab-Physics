@@ -1,5 +1,5 @@
 /**
- * 1.3.0 定向数值回归：缩放物理、精确弹性、地面摩擦/弹性、轨道属性。
+ * 1.3.0/1.3.1 定向数值回归：缩放物理、精确弹性、地面摩擦/弹性、轨道自重落地。
  * 运行：node test/v130_tests.mjs
  */
 import { buildWorld, advance } from "../src/js/core/kinematics.js";
@@ -16,7 +16,7 @@ function near(a, b, tol, m = "") {
   if (!Number.isFinite(a) || Math.abs(a - b) > tol) throw new Error(`${m} 期望 ${b}±${tol}，实际 ${a}`);
 }
 function makeScene(elements, meta = {}) {
-  const s = newScene("1.3.0 定向");
+  const s = newScene("1.3.x 定向");
   s.meta = { g: 9.8, drag: 0, pixelsPerMeter: 60, dragType: "linear", ...meta };
   s.canvas = { width: 1280, height: 720, background: "#0c131c" };
   s.elements = elements; s.wires = [];
@@ -132,6 +132,23 @@ test("轨道 collidable=false 时小球可以穿过，不再参与碰撞", () =>
   assert(rt.get("b1").state.y > 410, `小球应穿过不参与碰撞的轨道，实际 y=${rt.get("b1").state.y}`);
 });
 
+test("未锚定轨道受重力下落到地面，锚定轨道保持不动", () => {
+  const free = elem("track", "FREE", 400, 100, { length: 240, angle: 0 });
+  const fixed = elem("track", "FIX", 800, 100, { length: 240, angle: 0, anchored: true });
+  fixed.locked = true;
+  const s = makeScene([
+    elem("ground", "G1", 640, 600, { length: 2000, elasticity: 0, friction: 0 }),
+    free, fixed,
+  ], { g: 9.8 });
+  const { rt } = runtime(s);
+  assert(Math.abs(free.y - 100) < 1e-9, "初始未锚定轨道仍应在高处");
+  for (let i = 0; i < 400; i++) advance(s, rt, 1 / 240, { substeps: 1 });
+  const b = elementBounds(free);
+  assert(free.y > 400, `未锚定轨道应下落，实际 y=${free.y}`);
+  near(b.y + b.h, 600, 0.05, "轨道底边应停在地面");
+  near(fixed.y, 100, 1e-9, "锚定轨道不应受重力移动");
+});
+
 console.log(`\n通过 ${pass}  失败 ${fail}`);
 if (fail) process.exitCode = 1;
-else console.log("1.3.0 定向数值回归通过 ✓");
+else console.log("1.3.x 定向数值回归通过 ✓");
