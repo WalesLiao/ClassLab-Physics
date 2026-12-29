@@ -1,13 +1,13 @@
 # ClassLab·Physics 物理实验室
 
-[![Version](https://img.shields.io/badge/version-1.2.1-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](#)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Offline](https://img.shields.io/badge/runtime-offline-2ea44f.svg)](#)
 
 面向高中物理课堂的本地虚拟实验演示工具。**纯 Canvas 2D、零前端依赖、单版本、默认完全离线**；内置电路、运动学与动力学、单摆、动量守恒、几何光学与波动光学共 **11 个实验**。
 
 - 开发者：**WalesLiao**
-- 版本：**1.2.1**
+- 版本：**1.3.0**
 - 仓库：<https://github.com/WalesLiao/ClassLab-Physics>
 - 开源许可证：**GNU General Public License v3.0（GPL-3.0）** — <https://www.gnu.org/licenses/gpl-3.0.html>
 
@@ -24,6 +24,10 @@
 - **倾斜传送带与自身受力图**：传送带倾角可调（默认 0°），有动摩擦因数 μ（0.01~2，不可为 0）；滑轨或传送带自己的「显示受力示意图」研究对象是它本身，会在几何中心画小球对它的反作用力 N′/f′，不再复制小球的受力。
 - **圆形滑轨弧段与双侧运动**：小球可在圆环内侧/外侧运动，不再从凸面瞬移到凹面；负角/跨 0°/半圆等弧段与碰撞范围统一，空白区不再有轨道模型；元件选择界面缩略图改为四分之一圆弧，教程预览/命中框按实际弧段显示。
 - **轨迹与光路线宽**：力学小球轨迹、单摆轨迹、光学主光路和反射光使用随元件缩放的世界坐标线宽；放大变粗、缩小变细。
+- **缩放与物理单位**：所有元件补齐 `scale=1` 默认值并显示倍率；轨迹/光路线宽、物理碰撞、命中框、结点随 `scale` 同步。属性长度用 m、速度用 m/s（X/Y 坐标仍 px，底层保持 px 兼容旧存档）。
+- **颜色自定义**：小球颜色与轨迹颜色可点预设色块，也可输入 `#RRGGBB` / `#RGB`（可省略 #）；轨迹预设移除了与默认色重复的黄色。
+- **滑动变阻器滑块**：属性面板新增“接入电阻”滑块（Ω），与 `ratio` 双向同步，电路实时重算。
+- **轨道落地与地面参数**：轨道类有质量、参与碰撞开关和受力图重力；未锚定时自动落地（内置实验轨道已锚定）。地面有摩擦因数与弹性、没有重力；地面摩擦按法向支持力/冲量计算。
 - **检查更新**：用户主动从 GitHub 读取公开版本信息，发现新版本只提示并打开下载页，不自动下载、不自动覆盖。
 - **绿色 exe 文件夹**：发布包内含 `ClassLab-Physics.exe`（原生 WinForms + WebView2 窗口宿主）与完整离线资源，任务栏名称/图标由本软件窗口提供；无需安装 Node/Python，不写注册表。
 - **安装器**：Inno Setup 安装版默认装到 `C:\Program Files\ClassLab-Physics`（UAC 管理员确认），创建开始菜单/可选桌面快捷方式并注册 `.clab` 文件关联。
@@ -33,13 +37,13 @@
 ### 下载
 
 - **Release 下载**：<https://github.com/WalesLiao/ClassLab-Physics/releases>
-- 安装版：`ClassLab-Physics-Release-1.2.1-setup.exe`（默认安装到 `C:\Program Files\ClassLab-Physics`）
-- 便携版：`ClassLab-Physics-1.2.1-win-x64.zip`（解压后直接运行 exe，不写注册表）
+- 安装版：`ClassLab-Physics-Release-1.3.0-setup.exe`（默认安装到 `C:\Program Files\ClassLab-Physics`）
+- 便携版：`ClassLab-Physics-1.3.0-win-x64.zip`（解压后直接运行 exe，不写注册表）
 
 ### 使用发布包
 
-1. 下载/解压 `ClassLab-Physics-1.2.1-win-x64.zip`。
-2. 双击 `ClassLab-Physics-1.2.1\ClassLab-Physics.exe`。
+1. 下载/解压 `ClassLab-Physics-1.3.0-win-x64.zip`。
+2. 双击 `ClassLab-Physics-1.3.0\ClassLab-Physics.exe`。
 3. 在顶部「实验」菜单选择内置实验，点「继续」开始演示；右侧可改属性并查看读数。
 
 系统要求：Windows 10/11 x64，已安装 Microsoft Edge WebView2 Runtime（Windows 10/11 通常随 Edge 自带）。
@@ -60,7 +64,7 @@
 powershell -ExecutionPolicy Bypass -File tools\build_release.ps1
 ```
 
-输出到 `dist/ClassLab-Physics-1.2.1/` 与 `dist/ClassLab-Physics-1.2.1-win-x64.zip`。发布包只含运行文件、exe、LICENSE、NOTICE、version.json，**不包含 README 或 Markdown 用户协议**。
+输出到 `dist/ClassLab-Physics-1.3.0/` 与 `dist/ClassLab-Physics-1.3.0-win-x64.zip`。发布包只含运行文件、exe、LICENSE、NOTICE、version.json，**不包含 README 或 Markdown 用户协议**。
 
 ## 文档
 
@@ -83,6 +87,7 @@ node test/kinematics_tests.mjs
 node test/pendulum_tests.mjs
 node test/wire_tests.mjs
 node test/v121_tests.mjs
+node test/v130_tests.mjs
 
 # 浏览器验收（headless Edge）
 node test/acceptance.mjs
@@ -99,6 +104,7 @@ node test/acceptance_release.mjs
 node test/acceptance_optics_force.mjs
 node test/acceptance_110.mjs
 node test/acceptance_121.mjs
+node test/acceptance_130.mjs
 ```
 
 > 浏览器测试通过 CDP 启动独立配置的 headless Edge；请勿在桌面正在编辑时使用会结束所有 Edge 进程的旧式便利脚本。详见测试脚本头部。

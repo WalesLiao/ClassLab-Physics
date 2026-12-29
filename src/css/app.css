@@ -566,6 +566,16 @@ html, body {
   flex: 0 0 auto;
 }
 .color-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.color-hex-input {
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-deep);
+  color: var(--text);
+  padding: 2px 5px;
+  font: 11px ui-monospace, monospace;
+}
+.color-hex-input.invalid { border-color: var(--danger); }
 
 /* 应用内信息弹窗（老师 2026-12-19：不用浏览器 alert） */
 /* 玻璃砖自定义多边形绘制：类似弹窗的遮罩，只有画布和“完成绘制”条可交互（老师 2026-12-19 晚） */

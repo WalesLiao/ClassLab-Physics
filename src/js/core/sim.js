@@ -11,6 +11,7 @@
  */
 
 import { solveCircuit, initStates, advanceStates, hasDynamic } from "./circuit.js";
+import { userScaleOf } from "./geometry.js";
 import {
   solveKinematics,
   resetKinematics,
@@ -298,6 +299,7 @@ function solveOptics(scene, opts = {}) {
       : (scene.meta?.lambda ?? DEFAULT_LAMBDA);
     const source = {
       id: laser.id, lambda,
+      scale: userScaleOf(laser),
       refractionLineStyle: rayStyle(laser.props?.refractionLineStyle, "solid"),
       reflectionLineStyle: rayStyle(laser.props?.reflectionLineStyle, "dashed"),
       rays: [], reflections: [], refractions: [], refraction: null, fringes: null,

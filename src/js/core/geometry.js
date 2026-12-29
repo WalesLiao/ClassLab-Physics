@@ -15,3 +15,9 @@ export function normalizeArcRange(arcStart, arcEnd) {
   if (end < start - 1e-9) end += TWO;
   return { start, end, full: false };
 }
+
+/** 元件用户缩放倍率（所有物理几何/线宽/命中框共用；无效值按 1）。 */
+export function userScaleOf(el) {
+  const s = Number(el?.props?.scale);
+  return Number.isFinite(s) && s > 0 ? s : 1;
+}

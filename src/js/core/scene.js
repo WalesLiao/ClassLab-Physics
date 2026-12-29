@@ -215,24 +215,25 @@ const DEFAULT_PROPS = Object.freeze({
   },
 
   // 地面：长度可调；默认覆盖整个画布（3840）。
-  ground: { friction: 0, length: 3840 },
+  // 地面：有摩擦和弹性，不参与重力（无 mass/gravity 属性）。
+  ground: { friction: 0, elasticity: 1, length: 3840 },
   // 单摆：length 单位 m，angle 是初始摆角（度）
   pivot: {},
   pendulumBob: { length: 1, angle: 10, radius: 12, mass: 0.2, color: "#ff8fa3", traceColor: "", showForces: false },
   protractor: { radius: 120 },
   // 传送带：速度正负表示方向，单位 px/s
   // 传送带动摩擦因数：物理上不允许为 0（最小 0.01），默认 0.2。
-  conveyor: { length: 320, speed: 120, height: 14, angle: 0, friction: 0.2, showForces: false },
+  conveyor: { length: 320, speed: 120, height: 14, angle: 0, friction: 0.2, mass: 1, collidable: true, showForces: false },
   // 平滑轨：水平轨道（可旋转），length 单位 px，friction 摩擦系数
-  smoothTrack: { length: 300, friction: 0, thickness: 8, elasticity: 0, showForces: false },
+  smoothTrack: { length: 300, friction: 0, thickness: 8, elasticity: 0, mass: 1, collidable: true, showForces: false },
   // 斜面：angle 倾角（度），length 斜边长度（px），friction 摩擦系数
   // 老师 2026-12-19：showForces 显示受力示意图
-  incline: { length: 320, angle: 30, friction: 0, thickness: 10, elasticity: 0, showForces: false },
+  incline: { length: 320, angle: 30, friction: 0, thickness: 10, elasticity: 0, mass: 1, collidable: true, showForces: false },
   // 老师 2026-12-19：斜面 + 平滑轨合并为「滑轨」track。angle=0 即水平轨，0~360°。
-  track: { length: 320, angle: 0, friction: 0, thickness: 10, elasticity: 0, showForces: false },
+  track: { length: 320, angle: 0, friction: 0, thickness: 10, elasticity: 0, mass: 1, collidable: true, showForces: false },
   // 圆形滑轨：一个元件带 radius/arcStart/arcEnd 参数（老师确认：不是四个元件）
   // arcStart/arcEnd 是角度（度），从水平向右起算，顺时针为正
-  circularTrack: { radius: 120, arcStart: 0, arcEnd: 360, thickness: 8, friction: 0, elasticity: 0, showForces: false },
+  circularTrack: { radius: 120, arcStart: 0, arcEnd: 360, thickness: 8, friction: 0, elasticity: 0, mass: 1, collidable: true, showForces: false },
   // 轻绳 / 轻杆：连接元件
   // target：连接目标的元件 id（球或结点）；空串=连最近的球（默认，兼容旧场景）。
   // 老师 2026-12-18：参考电学端子做"结点"连接装置，且要能拆除。
@@ -281,7 +282,9 @@ const DEFAULT_PROPS = Object.freeze({
 
 /** 内置默认性质（不含首选项覆盖；首选项 UI 用来对比/恢复默认） */
 export function builtinDefaults(type) {
-  return JSON.parse(JSON.stringify(DEFAULT_PROPS[type] ?? {}));
+  const out = JSON.parse(JSON.stringify(DEFAULT_PROPS[type] ?? {}));
+  if (!Number.isFinite(out.scale)) out.scale = 1;
+  return out;
 }
 
 export function defaultProps(type) {
@@ -294,6 +297,7 @@ export function defaultProps(type) {
       if (k in base && typeof base[k] === typeof v) base[k] = v;
     }
   }
+  if (!Number.isFinite(base.scale) || base.scale <= 0) base.scale = 1;
   return base;
 }
 

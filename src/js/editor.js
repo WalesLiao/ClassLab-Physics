@@ -34,7 +34,7 @@ import { stepSimulation, createRuntime, detectDomain } from "./core/sim.js";
 import { History, cloneScene } from "./core/history.js";
 import { getPreferences, matchesShortcut } from "./core/prefs.js";
 import { wavelengthColor } from "./core/optics.js";
-import { normalizeArcRange } from "./core/geometry.js";
+import { normalizeArcRange, userScaleOf } from "./core/geometry.js";
 
 const HIT_PAD = 22; // 端子命中半径（屏幕 CSS px）
 const GRID = 20; // 世界坐标网格间距
@@ -253,6 +253,7 @@ export class Editor {
 
   /** 重建运行态（换场景、复位、撤销后都要做） */
   _resetSim() {
+    if (this.scene) this._seatMechanicsOnGround();
     this.runtime = createRuntime(this.scene);
     this.domain = this.runtime.domain;
     this.states = this.runtime.circuitStates;
@@ -270,6 +271,26 @@ export class Editor {
     // 采样点属于场景数据，换场景/撤销后必须清空，
     // 否则 E3 的 U-I 图会把上一个实验的点混进来。
     this.circuitPoints = [];
+  }
+
+  /** 力学轨道类未锚定时不得浮空：按包围盒底边贴到地面。 */
+  _seatMechanicsOnGround() {
+    const ground = this.scene?.elements?.find((e) => e.type === "ground");
+    if (!ground) return;
+    const types = new Set(["track", "incline", "smoothTrack", "circularTrack", "conveyor"]);
+    for (const el of this.scene.elements) {
+      if (!types.has(el.type)) continue;
+      if (el.locked === true && el.props?.anchored === true) continue;
+      const b = elementBounds(el);
+      const dy = ground.y - (b.y + b.h);
+      if (Math.abs(dy) > 1e-6) el.y += dy;
+    }
+  }
+
+  /** 找地面 y；无地面时返回 null（不强行移动）。 */
+  _groundYForMechanics() {
+    const ground = this.scene?.elements?.find((e) => e.type === "ground");
+    return ground ? ground.y : null;
   }
 
   /**
@@ -808,14 +829,15 @@ export class Editor {
       : [{ id: laser?.id || "", lambda, rays: opt.rays || [] }];
     for (const source of opticsSources) {
       const sourceColor = wavelengthColor(Number.isFinite(source.lambda) ? source.lambda : lambda);
-      ctx.setLineDash(rayLineDash(source.refractionLineStyle, laser?.props?.refractionLineStyle || "solid"));
+      const srcScale = Number.isFinite(source.scale) ? source.scale : 1;
+      ctx.setLineDash(rayLineDash(source.refractionLineStyle, laser?.props?.refractionLineStyle || "solid").map(x => x * srcScale));
       for (const pts of source.rays || []) {
         if (!pts || pts.length < 2) continue;
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
         ctx.strokeStyle = sourceColor;
-        ctx.lineWidth = OPTICAL_RAY_LINE_WIDTH;
+        ctx.lineWidth = OPTICAL_RAY_LINE_WIDTH * (Number.isFinite(source.scale) ? source.scale : 1);
         ctx.shadowColor = sourceColor;
         ctx.shadowBlur = 6;
         ctx.stroke();
@@ -829,9 +851,10 @@ export class Editor {
       const reflectionColor = wavelengthColor(Number.isFinite(source.lambda) ? source.lambda : lambda);
       ctx.save();
       ctx.globalAlpha = 0.62;
-      ctx.setLineDash(rayLineDash(source.reflectionLineStyle, laser?.props?.reflectionLineStyle || "dashed"));
+      const reflScale = Number.isFinite(source.scale) ? source.scale : 1;
+      ctx.setLineDash(rayLineDash(source.reflectionLineStyle, laser?.props?.reflectionLineStyle || "dashed").map(x => x * reflScale));
       ctx.strokeStyle = reflectionColor;
-      ctx.lineWidth = OPTICAL_REFLECTION_LINE_WIDTH;
+      ctx.lineWidth = OPTICAL_REFLECTION_LINE_WIDTH * reflScale;
       for (const pts of source.reflections) {
         if (!pts || pts.length < 2) continue;
         ctx.beginPath();
@@ -1043,7 +1066,7 @@ export class Editor {
         lastY = p.y;
       }
       ctx.strokeStyle = color;
-      ctx.lineWidth = TRACE_LINE_WIDTH;
+      ctx.lineWidth = TRACE_LINE_WIDTH * userScaleOf(el);
       ctx.lineJoin = "round";
       ctx.setLineDash([]);
       ctx.stroke();
@@ -1151,7 +1174,7 @@ export class Editor {
       } else if (ballShow) {
         // 地面支持力：静止在地面上的球也应显示与重力平衡的 N。
         const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
-        const radius = el.props?.radius ?? 10;
+        const radius = (el.props?.radius ?? 10) * userScaleOf(el);
         if (b.landed && Math.abs(b.y + radius - groundY) < 2) {
           forces.push({ fx: 0, fy: -m * g, color: FORCE_COLORS.N, label: "N" });
         }
@@ -1257,6 +1280,14 @@ export class Editor {
       arrow(surf.x, surf.y, rec.nx, rec.ny, FORCE_COLORS.N, "N′");
       arrow(surf.x, surf.y, rec.fx, rec.fy, FORCE_COLORS.f, "f′");
     }
+    // 轨道/传送带自身也受重力（锚定的除外）；G 仍画在几何中心。
+    for (const surf of this.scene.elements) {
+      if (!["track", "incline", "smoothTrack", "circularTrack", "conveyor"].includes(surf.type)) continue;
+      if (!surf.props?.showForces) continue;
+      if (surf.locked === true && surf.props?.anchored === true) continue;
+      const m = Number.isFinite(surf.props?.mass) ? surf.props.mass : 1;
+      arrow(surf.x, surf.y, 0, m * g, FORCE_COLORS.G, "G");
+    }
     ctx.restore();
   }
 
@@ -1284,7 +1315,7 @@ export class Editor {
       lastY = p.y;
     }
     ctx.strokeStyle = color;
-    ctx.lineWidth = TRACE_LINE_WIDTH;
+    ctx.lineWidth = TRACE_LINE_WIDTH * userScaleOf(bobEl);
     ctx.lineJoin = "round";
     ctx.setLineDash([]);
     ctx.stroke();
@@ -1356,8 +1387,9 @@ export class Editor {
     const ppm = this.scene.meta?.pixelsPerMeter || 60;
     const g = this.scene.meta?.g ?? 9.8;
     const m = el.props?.mass ?? 1;
-    const r = el.props?.radius ?? 10;
+    const r = (el.props?.radius ?? 10) * userScaleOf(el);
     for (const inc of this.scene.elements) {
+      if (inc.props?.collidable === false) continue;
       if (inc.type === "incline" || inc.type === "track") {
         const ang = (normAngleDeg(inc.props?.angle ?? 30) * Math.PI) / 180;
         const tx = Math.cos(ang), ty = -Math.sin(ang);
@@ -1365,7 +1397,7 @@ export class Editor {
         const dx = b.x - inc.x, dy = b.y - inc.y;
         const along = dx * tx + dy * ty;
         const signed = dx * nx + dy * ny;
-        if (Math.abs(along) <= (inc.props?.length ?? 320) / 2 && Math.abs(signed - r) < 6) {
+        if (Math.abs(along) <= ((inc.props?.length ?? 320) * userScaleOf(inc)) / 2 && Math.abs(signed - r) < 6) {
           return { nx, ny, tx, ty, mu: inc.props?.friction ?? 0, el: inc, kind: "track" };
         }
       } else if (inc.type === "smoothTrack") {
@@ -1376,7 +1408,7 @@ export class Editor {
         const dx = b.x - inc.x, dy = b.y - inc.y;
         const along = dx * tx + dy * ty;
         const signed = dx * nx + dy * ny;
-        if (Math.abs(along) <= (inc.props?.length ?? 300) / 2 && Math.abs(signed - r) < 8) {
+        if (Math.abs(along) <= ((inc.props?.length ?? 300) * userScaleOf(inc)) / 2 && Math.abs(signed - r) < 8) {
           return { nx, ny, tx, ty, mu: inc.props?.friction ?? 0, el: inc, kind: "smoothTrack" };
         }
       } else if (inc.type === "conveyor") {
@@ -1384,9 +1416,10 @@ export class Editor {
         const tx = Math.cos(ang), ty = -Math.sin(ang);
         const nx = -Math.sin(ang), ny = -Math.cos(ang);
         const dx = b.x - inc.x, dy = b.y - inc.y;
+        const ck = userScaleOf(inc);
         const along = dx * tx + dy * ty;
-        const signed = dx * nx + dy * ny - (inc.props?.height ?? 14) / 2;
-        if (Math.abs(along) <= (inc.props?.length ?? 320) / 2 + r && Math.abs(signed - r) < 8) {
+        const signed = dx * nx + dy * ny - ((inc.props?.height ?? 14) * ck) / 2;
+        if (Math.abs(along) <= ((inc.props?.length ?? 320) * ck) / 2 + r && Math.abs(signed - r) < 8) {
           return {
             nx, ny, tx, ty,
             mu: Math.max(0.01, Number.isFinite(inc.props?.friction) ? inc.props.friction : 0.2),
@@ -1402,7 +1435,7 @@ export class Editor {
         // 与 kinematics.js 一致：不把 360° 取模成 0°（否则整圆会变成零长度弧）。
         const arc = normalizeArcRange(inc.props?.arcStart ?? 0, inc.props?.arcEnd ?? 360);
         const inArc = arc.full || (ang >= arc.start && ang <= arc.end);
-        const radius = inc.props?.radius ?? 120;
+        const radius = (inc.props?.radius ?? 120) * userScaleOf(inc);
         const innerHit = Math.abs(dist - (radius - r)) < 8;
         const outerHit = Math.abs(dist - (radius + r)) < 8;
         if (inArc && (innerHit || outerHit)) {
@@ -1420,12 +1453,13 @@ export class Editor {
       } else if (inc.type === "ramp" && !el.props?.collidable) {
         // 动量守恒的斜槽：与 kinematics.buildWorld 的斜面段/末端水平段保持一致。
         const ang = ((inc.props?.angle ?? 30) * Math.PI) / 180;
-        const len = inc.props?.length ?? 260;
+        const rk = userScaleOf(inc);
+        const len = (inc.props?.length ?? 260) * rk;
         const x0 = inc.x - len / 2, y0 = inc.y;
         const x1 = x0 + len * Math.cos(ang), y1 = y0 - len * Math.sin(ang);
         const segs = [
           { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, tx: Math.cos(ang), ty: -Math.sin(ang), nx: -Math.sin(ang), ny: -Math.cos(ang), half: len / 2 },
-          { cx: x1 + 15, cy: y1, tx: 1, ty: 0, nx: 0, ny: -1, half: 14 },
+          { cx: x1 + 15 * rk, cy: y1, tx: 1, ty: 0, nx: 0, ny: -1, half: 14 * rk },
         ];
         for (const seg of segs) {
           const dx = b.x - seg.cx, dy = b.y - seg.cy;
@@ -2432,6 +2466,62 @@ export class Editor {
     return { x, y };
   }
 
+  /** 端点结点（编辑自动吸附用；与绘制端点/圆弧端点一致）。 */
+  _railNodePoints(el, x = el.x, y = el.y) {
+    if (!el) return [];
+    const sc = userScaleOf(el);
+    if (el.type === "track" || el.type === "incline") {
+      const a = (normAngleDeg(el.props?.angle ?? 30) * Math.PI) / 180;
+      const tx = Math.cos(a), ty = -Math.sin(a), half = (el.props?.length ?? 320) * sc / 2;
+      return [{ x: x - tx * half, y: y - ty * half }, { x: x + tx * half, y: y + ty * half }];
+    }
+    if (el.type === "smoothTrack") {
+      const a = ((el.rot || 0) * Math.PI) / 180;
+      const tx = Math.cos(a), ty = Math.sin(a), half = (el.props?.length ?? 300) * sc / 2;
+      return [{ x: x - tx * half, y: y - ty * half }, { x: x + tx * half, y: y + ty * half }];
+    }
+    if (el.type === "conveyor") {
+      const a = (normAngleDeg(el.props?.angle ?? 0) * Math.PI) / 180;
+      const tx = Math.cos(a), ty = -Math.sin(a), nx = -Math.sin(a), ny = -Math.cos(a);
+      const half = (el.props?.length ?? 320) * sc / 2, hh = (el.props?.height ?? 14) * sc / 2;
+      return [
+        { x: x - tx * half + nx * hh, y: y - ty * half + ny * hh },
+        { x: x + tx * half + nx * hh, y: y + ty * half + ny * hh },
+      ];
+    }
+    if (el.type === "circularTrack") {
+      const arc = normalizeArcRange(el.props?.arcStart ?? 0, el.props?.arcEnd ?? 360);
+      if (arc.full) return [];
+      const r = (el.props?.radius ?? 120) * sc;
+      return [
+        { x: x + Math.cos(arc.start) * r, y: y + Math.sin(arc.start) * r },
+        { x: x + Math.cos(arc.end) * r, y: y + Math.sin(arc.end) * r },
+      ];
+    }
+    return [];
+  }
+
+  /** 拖动滑轨/传送带时吸附到其他元件的最近端点结点；返回修正后的中心。 */
+  _snapRailToNeighbors(el, nx, ny, thresholdPx = 12) {
+    if (!el || !["track", "incline", "smoothTrack", "conveyor", "circularTrack"].includes(el.type)) {
+      return { x: nx, y: ny, snapped: false, target: null };
+    }
+    const mine = this._railNodePoints(el, nx, ny);
+    if (!mine.length) return { x: nx, y: ny, snapped: false, target: null };
+    const limit = thresholdPx / (this.view.scale || 1);
+    let best = null;
+    for (const other of this.scene.elements) {
+      if (!other || other.id === el.id) continue;
+      const theirs = this._railNodePoints(other);
+      for (const a of mine) for (const b of theirs) {
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d <= limit && (!best || d < best.d)) best = { d, dx: b.x - a.x, dy: b.y - a.y, x: b.x, y: b.y };
+      }
+    }
+    if (!best) return { x: nx, y: ny, snapped: false, target: null };
+    return { x: nx + best.dx, y: ny + best.dy, snapped: true, target: { x: best.x, y: best.y } };
+  }
+
   /* ================= 交互 ================= */
 
   _bindPointer() {
@@ -2660,6 +2750,18 @@ export class Editor {
           if (el.type === "ball" || el.type === "pendulumBob") {
             const cc = this._constrainBallForConnectors(el, nx, ny);
             nx = cc.x; ny = cc.y;
+          }
+          // 滑轨/传送带端点自动吸附：只对齐中心坐标，不改变缩放/角度。
+          const snapped = this._snapRailToNeighbors(el, nx, ny);
+          nx = snapped.x; ny = snapped.y;
+          // 未锚定的力学轨道不得浮空：拖动时底边自动贴住地面。
+          if (["track", "incline", "smoothTrack", "circularTrack", "conveyor"].includes(el.type) &&
+              !(el.locked === true && el.props?.anchored === true)) {
+            const gy = this._groundYForMechanics();
+            if (gy !== null) {
+              const bb = elementBounds({ ...el, x: nx, y: ny });
+              ny += gy - (bb.y + bb.h);
+            }
           }
           el.x = nx;
           el.y = ny;

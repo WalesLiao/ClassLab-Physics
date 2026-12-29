@@ -88,6 +88,8 @@ function graph(id, x, y, w, h, props = {}) {
 
 /** 通用装置元件（纯视觉，不参与物理） */
 function device(type, id, x, y, props = {}, extra = {}) {
+  // 1.3.0：未锚定的轨道类会落地；内置实验的固定轨道因此显式锚定。
+  const fixedRail = ["track", "incline", "smoothTrack", "circularTrack", "conveyor"].includes(type);
   return {
     id,
     type,
@@ -95,9 +97,10 @@ function device(type, id, x, y, props = {}, extra = {}) {
     y,
     rot: 0,
     label: "",
-    props: { ...defaultProps(type), ...props },
+    props: { ...defaultProps(type), ...(fixedRail ? { anchored: true } : {}), ...props },
     terminals: [],
     style: {},
+    ...(fixedRail ? { locked: true } : {}),
     ...extra,
   };
 }

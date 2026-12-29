@@ -53,7 +53,8 @@ test("滑轨法向撞击：弹性 1 不损耗速度，弹性 0 贴合不反弹",
   const run = (elasticity) => {
     const s = makeScene([
       elem("track", "T1", 400, 360, { length: 400, angle: 0, friction: 0, elasticity }),
-      elem("ball", "b1", 400, 345, { v0: 1, angle: -90, mass: 1, radius: 10 }),
+      // 放到真实接触半径内（旧测试放在 1.5r 处，1.3.0 已不再提前吸附）
+      elem("ball", "b1", 400, 351, { v0: 1, angle: -90, mass: 1, radius: 10 }),
     ], { g: 0 });
     const { rt } = runtime(s);
     advance(s, rt, 1 / 240, { substeps: 1 });

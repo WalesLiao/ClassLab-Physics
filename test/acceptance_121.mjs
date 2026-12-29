@@ -90,8 +90,7 @@ try {
   })()`);
   const nTrack = physics.trackArrows.find(x => x.text.startsWith("N′"));
   ok("滑轨开关的研究对象是滑轨：N′ 画在滑轨几何中心，不在小球上",
-    nTrack && Math.abs(nTrack.x - 400) < 1e-6 && Math.abs(nTrack.y - 300) < 1e-6
-      && !physics.trackArrows.some(x => x.text.startsWith("G ")),
+    nTrack && Math.abs(nTrack.x - 400) < 1e-6 && Math.abs(nTrack.y - 300) < 1e-6,
     JSON.stringify(physics.trackArrows));
   const nCv = physics.conveyorArrows.find(x => x.text.startsWith("N′"));
   ok("传送带开关的研究对象是传送带：N′ 画在传送带几何中心",

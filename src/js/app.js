@@ -74,7 +74,7 @@ const USABLE_ELEMENT_TYPES = PALETTE_GROUPS.flatMap((g) => g.items.map(([type]) 
 const USABLE_ELEMENT_SET = new Set(USABLE_ELEMENT_TYPES);
 
 // 内部/连接类键不作为「默认性质」显示
-const HIDDEN_PREFS_KEYS = new Set(["target", "slack", "asCart", "asWeight", "anchored", "poly"]);
+const HIDDEN_PREFS_KEYS = new Set(["target", "slack", "asCart", "asWeight", "anchored", "poly", "scale"]);
 // 元件默认性质的统一中文名（fieldsFor 没给 label 时兜底）
 const PROP_LABELS = {
   emf: "电动势", r: "内阻 / 电阻", rMax: "最大阻值", ratio: "滑片比例", rNom: "额定电阻",
@@ -88,6 +88,31 @@ const PROP_LABELS = {
   step: "步进", ideal: "理想表", size: "大小", content: "内容", title: "标题",
 };
 const BOOL_TEXT = { true: "是", false: "否" };
+const BALL_COLOR_PRESETS = ["#ffd166", "#3fa9f5", "#3ec98a", "#ff5a4a", "#c084fc", "#ffffff", "#ff7eb6"];
+// 默认轨迹色本身就是黄色；这里不再放相同/相近的 #ffd166 预设。
+const TRACE_COLOR_PRESETS = ["", "#ff7eb6", "#3fa9f5", "#3ec98a", "#ff5a4a", "#c084fc", "#ffffff"];
+
+/** 把用户输入的十六进制码规范成 #rrggbb；非法返回 null。 */
+function normalizeHexColor(text, allowEmpty = false) {
+  const s = String(text ?? "").trim();
+  if (!s && allowEmpty) return "";
+  const m = s.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return null;
+  let h = m[1].toLowerCase();
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  return "#" + h;
+}
+
+/** 属性显示单位：内部仍用像素制；所有有长度/速度量纲的字段统一按 ppm 换算成 SI。 */
+function displayNumber(value, spec, ppm) {
+  if (!Number.isFinite(value) || !spec?.dimension) return value;
+  return Number((value / ppm).toFixed(4));
+}
+function rawNumberFromDisplay(value, spec, ppm) {
+  if (!Number.isFinite(value) || !spec?.dimension) return value;
+  const raw = value * ppm;
+  return spec.dimension === "length" ? Math.round(raw) : raw;
+}
 
 function drawPaletteIcon(cv, type) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -656,7 +681,8 @@ function fieldsFor(el) {
     f.push({ key: "r", label: "阻值", unit: "Ω", min: 0, max: 1000, step: 1 });
   } else if (el.type === "rheostat") {
     f.push({ key: "rMax", label: "最大阻值", unit: "Ω", min: 1, max: 200, step: 1 });
-    f.push({ key: "ratio", label: "滑片位置", unit: "", min: 0, max: 1, step: 0.01, pct: true });
+    f.push({ key: "ratio", label: "滑片比例", unit: "", min: 0, max: 1, step: 0.01, pct: true });
+    f.push({ key: "__rAccess", label: "接入电阻", unit: "Ω", min: 0, max: Math.max(1, Number(p.rMax) || 20), step: 0.1, rheostatR: true });
   } else if (el.type === "resistanceBox") {
     // 电阻箱：整数步进（旋钮就是一格一格拧的）
     f.push({ key: "r", label: "阻值", unit: "Ω", min: 0, max: 99, step: 1, int: true });
@@ -675,6 +701,7 @@ function fieldsFor(el) {
   } else if (el.type === "switch") {
     f.push({ key: "closed", label: "闭合", unit: "", bool: true });
   } else if (el.type === "ball") {
+    f.push({ key: "color", label: "小球颜色", unit: "", colors: BALL_COLOR_PRESETS });
     f.push({ key: "v0", label: "初速度", unit: "m/s", min: 0, max: 50, step: 0.5 });
     f.push({ key: "angle", label: "抛射角", unit: "°", min: -90, max: 90, step: 5 });
     f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
@@ -682,14 +709,14 @@ function fieldsFor(el) {
     f.push({ key: "restitution", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "collidable", label: "参与碰撞", unit: "", bool: true });
     // 老师 2026-12-19：每球轨迹颜色独立设置 + 受力示意图开关
-    f.push({ key: "traceColor", label: "轨迹颜色", unit: "", colors: ["", "#ffd166", "#3fa9f5", "#3ec98a", "#ff5a4a", "#c084fc", "#ffffff"] });
+    f.push({ key: "traceColor", label: "轨迹颜色", unit: "", colors: TRACE_COLOR_PRESETS });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "pendulumBob") {
     f.push({ key: "length", label: "摆长 L", unit: "m", min: 0.1, max: 5, step: 0.1 });
     f.push({ key: "angle", label: "初始摆角", unit: "°", min: 0, max: 60, step: 1 });
     f.push({ key: "radius", label: "球半径", unit: "px", min: 5, max: 30, step: 1 });
     // 老师 2026-12-19：摆球也要轨迹与受力示意图
-    f.push({ key: "traceColor", label: "轨迹颜色", unit: "", colors: ["", "#ffd166", "#3fa9f5", "#3ec98a", "#ff5a4a", "#c084fc", "#ffffff"] });
+    f.push({ key: "traceColor", label: "轨迹颜色", unit: "", colors: TRACE_COLOR_PRESETS });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "protractor") {
     f.push({ key: "radius", label: "量角器半径", unit: "px", min: 40, max: 300, step: 10 });
@@ -726,6 +753,8 @@ function fieldsFor(el) {
     }
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
     f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
+    f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
+    f.push({ key: "collidable", label: "参与碰撞", unit: "", bool: true });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "incline") {
     // 兼容旧文件
@@ -733,16 +762,22 @@ function fieldsFor(el) {
     f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
     f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
+    f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
+    f.push({ key: "collidable", label: "参与碰撞", unit: "", bool: true });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "ground") {
     // 老师 2026-12-19：地面长度可调（默认覆盖整个画布）
     f.push({ key: "length", label: "地面长度", unit: "px", min: 100, max: 8000, step: 10 });
+    f.push({ key: "friction", label: "动摩擦因数 μ", unit: "", min: 0, max: 2, step: 0.05 });
+    f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
   } else if (el.type === "conveyor") {
     f.push({ key: "length", label: "传送带长度", unit: "px", min: 60, max: 2000, step: 10 });
     f.push({ key: "speed", label: "运行速度", unit: "px/s", min: -1000, max: 1000, step: 10 });
     f.push({ key: "height", label: "高度", unit: "px", min: 4, max: 80, step: 1 });
     f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     f.push({ key: "friction", label: "动摩擦因数 μ", unit: "", min: 0.01, max: 2, step: 0.05 });
+    f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
+    f.push({ key: "collidable", label: "参与碰撞", unit: "", bool: true });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "circularTrack") {
     f.push({ key: "radius", label: "半径", unit: "px", min: 20, max: 600, step: 5 });
@@ -750,6 +785,8 @@ function fieldsFor(el) {
     f.push({ key: "arcEnd", label: "结束角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
     f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
+    f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
+    f.push({ key: "collidable", label: "参与碰撞", unit: "", bool: true });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
   } else if (el.type === "rope" || el.type === "rod") {
     f.push({ key: "length", label: "长度", unit: "m", min: 0.1, max: 10, step: 0.1 });
@@ -813,6 +850,10 @@ function fieldsFor(el) {
   }
   // 通用：缩放（老师 2026-12-16：缩放元件大小可调）
   f.push({ key: "scale", label: "缩放", unit: "×", min: 0.3, max: 3, step: 0.1 });
+  for (const spec of f) {
+    if (spec.unit === "px") { spec.unit = "m"; spec.dimension = "length"; }
+    else if (spec.unit === "px/s") { spec.unit = "m/s"; spec.dimension = "speed"; }
+  }
   void p;
   return f;
 }
@@ -915,11 +956,11 @@ function renderField(el, spec) {
     });
     row.appendChild(btn);
   } else if (spec.colors) {
-    // 老师 2026-12-19：轨迹颜色用色块选择，直观
-    const cur = el.props[spec.key] || "";
+    // 色块 + 十六进制自定义（支持 #RGB / #RRGGBB，也接受省略 #）。
+    const cur = String(el.props[spec.key] || "").toLowerCase();
     for (const opt of spec.colors) {
       const b = document.createElement("button");
-      b.className = "color-swatch" + ((cur || "") === opt ? " active" : "");
+      b.className = "color-swatch" + (cur === opt.toLowerCase() ? " active" : "");
       b.title = opt === "" ? "默认（黄色）" : opt;
       // 默认色块显示为实际默认轨迹色（金色），不要彩虹渐变（老师 2026-12-19）
       b.style.background = opt === "" ? "#ffd166" : opt;
@@ -931,6 +972,65 @@ function renderField(el, spec) {
       });
       row.appendChild(b);
     }
+    const hx = document.createElement("input");
+    hx.type = "text";
+    hx.className = "color-hex-input";
+    hx.placeholder = "#RRGGBB";
+    hx.title = "输入十六进制颜色，如 #ff7eb6；可省略 #";
+    hx.value = cur;
+    hx.style.width = "76px";
+    hx.style.minWidth = "76px";
+    hx.style.textTransform = "lowercase";
+    hx.addEventListener("change", () => {
+      const allowEmpty = spec.colors.includes("");
+      const normalized = normalizeHexColor(hx.value, allowEmpty);
+      if (normalized === null) {
+        hx.value = String(el.props[spec.key] || "").toLowerCase();
+        hx.classList.add("invalid");
+        hx.title = "无效颜色，请输入 #RGB 或 #RRGGBB 十六进制码";
+        return;
+      }
+      hx.classList.remove("invalid");
+      editor._mark();
+      el.props[spec.key] = normalized;
+      hx.value = normalized;
+      editor._emitChange();
+      renderInspector();
+    });
+    row.appendChild(hx);
+  } else if (spec.rheostatR) {
+    // 滑动变阻器接入电阻 = rMax × ratio；滑块只是 ratio 的派生显示，不新增冗余状态。
+    const maxR = Math.max(0, Number(el.props.rMax) || 20);
+    const curR = maxR * Math.min(1, Math.max(0, Number(el.props.ratio) || 0));
+    const num = document.createElement("input");
+    num.type = "number";
+    num.min = 0; num.max = maxR; num.step = 0.1;
+    num.value = Number(curR.toFixed(2));
+    const rng = document.createElement("input");
+    rng.type = "range";
+    rng.min = 0; rng.max = maxR; rng.step = 0.1;
+    rng.value = Number(curR.toFixed(2));
+    const applyR = (value) => {
+      const R = Math.min(maxR, Math.max(0, Number(value) || 0));
+      el.props.ratio = maxR > 0 ? R / maxR : 0;
+      num.value = Number(R.toFixed(2));
+      rng.value = Number(R.toFixed(2));
+      // 电路电阻变了，下一帧用新 ratio 重新求解；不重建正在拖动的滑块。
+      editor._resetSim();
+    };
+    num.addEventListener("change", () => {
+      editor._mark();
+      applyR(num.value);
+      renderInspector();
+    });
+    rng.addEventListener("input", () => applyR(rng.value));
+    rng.addEventListener("pointerdown", () => editor._mark(`slide:${el.id}:rAccess`));
+    row.appendChild(num);
+    row.appendChild(rng);
+    const u = document.createElement("span");
+    u.className = "unit";
+    u.textContent = "Ω";
+    row.appendChild(u);
   } else if (spec.detach) {
     // 拆除连接（老师 2026-12-18：可连接元件要有拆除选项）
     const detached = el.props.__detached === true ||
@@ -1067,16 +1167,18 @@ function renderField(el, spec) {
   } else {
     const num = document.createElement("input");
     num.type = "number";
-    num.min = spec.min;
-    num.max = spec.max;
-    num.step = spec.step;
-    num.value = el.props[spec.key];
+    const ppm = editor.scene.meta?.pixelsPerMeter || 60;
+    num.min = displayNumber(spec.min, spec, ppm);
+    num.max = displayNumber(spec.max, spec, ppm);
+    num.step = displayNumber(spec.step, spec, ppm);
+    num.value = displayNumber(el.props[spec.key], spec, ppm);
     num.addEventListener("change", () => {
       const v = Number(num.value);
       if (Number.isFinite(v)) {
         editor._mark();
         const beforeVal = el.props[spec.key];
-        el.props[spec.key] = Math.min(spec.max, Math.max(spec.min, v));
+        const raw = rawNumberFromDisplay(v, spec, ppm);
+        el.props[spec.key] = Math.min(spec.max, Math.max(spec.min, raw));
         // 牛顿第二定律：斜面与滑轮的倾角/摩擦同步，改倾角时把轨道上的球转到新表面
         if (el.type === "incline" || el.type === "track" || el.type === "pulley") {
           syncNewtonTrack(el, spec.key);
@@ -1102,13 +1204,13 @@ function renderField(el, spec) {
     if (!spec.pct && spec.max - spec.min <= 2000) {
       const rng = document.createElement("input");
       rng.type = "range";
-      rng.min = spec.min;
-      rng.max = spec.max;
-      rng.step = spec.step;
-      rng.value = el.props[spec.key];
+      rng.min = displayNumber(spec.min, spec, ppm);
+      rng.max = displayNumber(spec.max, spec, ppm);
+      rng.step = displayNumber(spec.step, spec, ppm);
+      rng.value = displayNumber(el.props[spec.key], spec, ppm);
       rng.addEventListener("input", () => {
         const beforeVal = el.props[spec.key];
-        el.props[spec.key] = Number(rng.value);
+        el.props[spec.key] = Math.min(spec.max, Math.max(spec.min, rawNumberFromDisplay(Number(rng.value), spec, ppm)));
         num.value = rng.value;
         // 光学：拖动激光角度/波长等滑块时，读数面板跟着刷新（不重建属性面板）
         if (el.type === "laser" || el.type === "glassBlock" || el.type === "doubleSlit" || el.type === "opticalScreen") {
@@ -1747,7 +1849,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.2.1";
+const APP_VERSION = "1.3.0";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2048,7 +2150,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.2.1-hd2";
+  img.src = "assets/logo.ico?v=1.3.0-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2321,6 +2423,7 @@ function renderElementPrefs(form, type) {
   const base = builtinDefaults(type);
   const ov = (prefsDraft.elements || {})[type] || {};
   const specs = prefsEditableSpecs(type, ov);
+  const prefsPpm = prefsDraft.system?.pixelsPerMeter || 60;
   for (const spec of specs) {
     const key = spec.key;
     const value = key in ov ? ov[key] : base[key];
@@ -2358,19 +2461,20 @@ function renderElementPrefs(form, type) {
       continue;
     } else if (typeof base[key] === "number") {
       control.type = "number";
-      if (Number.isFinite(spec.min)) control.min = spec.min;
-      if (Number.isFinite(spec.max)) control.max = spec.max;
-      control.step = spec.step ?? "any";
-      control.value = value;
+      if (Number.isFinite(spec.min)) control.min = displayNumber(spec.min, spec, prefsPpm);
+      if (Number.isFinite(spec.max)) control.max = displayNumber(spec.max, spec, prefsPpm);
+      control.step = Number.isFinite(spec.step) ? displayNumber(spec.step, spec, prefsPpm) : "any";
+      control.value = displayNumber(value, spec, prefsPpm);
       control.addEventListener("change", () => {
         let v = Number(control.value);
-        if (!Number.isFinite(v)) v = base[key];
+        if (!Number.isFinite(v)) v = spec.dimension ? base[key] / prefsPpm : base[key];
+        else v = rawNumberFromDisplay(v, spec, prefsPpm);
         if (Number.isFinite(spec.min)) v = Math.max(spec.min, v);
         if (Number.isFinite(spec.max)) v = Math.min(spec.max, v);
         if (spec.int) v = Math.round(v);
         prefsDraft.elements[type] = prefsDraft.elements[type] || {};
         prefsDraft.elements[type][key] = v;
-        control.value = v;
+        control.value = displayNumber(v, spec, prefsPpm);
       });
     } else {
       control.type = "text";
@@ -2521,18 +2625,18 @@ const TUTORIAL_FUNCTIONS = [
 const ELEMENT_GUIDE = {
   dcSource: "直流电源：提供电动势（V）和可选内阻（Ω）。画成实物干电池，正极铜帽在左端。",
   resistor: "定值电阻：阻值（Ω），参与串联/并联和欧姆定律。",
-  rheostat: "滑动变阻器：最大阻值、滑片比例、接入电阻（Ω），可调节接入电路电阻。",
+  rheostat: "滑动变阻器：最大阻值、滑片比例、接入电阻（Ω）滑块；拖动接入电阻即同步滑片比例，电路实时重算。",
   lamp: "小灯泡：额定电压（V）、额定电阻（Ω）、冷态电阻比、非线性电阻开关；实际电阻随电压变化。",
   led: "发光二极管：导通电压（V）、颜色；单向导电，正向连接（左长脚接电源正极）才发光。",
   switch: "开关：闭合时导通，断开时断路。",
   ammeter: "电流表：表内阻（Ω）、理想表开关；测量支路电流。",
   voltmeter: "电压表：表内阻（Ω）、理想表开关；测量电压。",
   capacitor: "电容器：电容（F）、初始电压（V），可充放电，用于 RC 暂态实验。",
-  ball: "运动小球：质量、初速度、抛射角、半径、弹性、参与碰撞、轨迹颜色、显示受力示意图。",
-  ground: "地面：长度可调、默认铺满画布；用于承接下落小球/重物。",
-  conveyor: "传送带：长度、速度、高度、倾角（0~360°）、动摩擦因数 μ（0.01~2，不可为 0）、显示受力示意图；可倾斜并与滑轨平滑衔接；相对滑动时受 F=μN 带动，示意图显示 N 与 f。",
-  track: "滑轨：轨道长度、倾角（0~360°）、摩擦系数、弹性（0~1，默认 0）、轨道厚度、显示受力示意图；弹性 1 时与滑轨法向撞击能量不损失，连续滑行和端点结点衔接按平滑约束处理。",
-  circularTrack: "圆形滑轨：半径、起始角、结束角、厚度、摩擦系数、弹性（默认 0）、显示受力示意图；小球可在圆环内外两侧运动，支持力分别指向圆心或背离圆心；弧段及缩略图与碰撞范围一致。",
+  ball: "运动小球：质量、初速度、抛射角、半径（m）、弹性、参与碰撞、小球颜色、轨迹颜色、显示受力示意图；小球色与轨迹色既可点色块，也可输入 #RRGGBB（可省略 #）。",
+  ground: "地面：长度（m）、动摩擦因数、弹性；默认铺满画布，承接下落小球/轨道；不参与重力。",
+  conveyor: "传送带：长度（m）、速度（m/s）、高度（m）、倾角（0~360°）、动摩擦因数 μ（0.01~2，不可为 0）、质量、参与碰撞、显示受力示意图；未锚定时落在地面，自身受力图在几何中心。",
+  track: "滑轨：轨道长度（m）、倾角、摩擦系数、弹性（默认 0）、质量、参与碰撞、显示受力示意图；弹性 1 法向撞击无能量损失；未锚定自动落地，端点结点自动吸附，自身受力图含重力与反作用力。",
+  circularTrack: "圆形滑轨：半径（m）、起止角、摩擦、弹性（默认 0）、质量、参与碰撞、显示受力示意图；内外两侧均可运动，未锚定时落地，弧段与缩略图一致。",
   rope: "轻绳：长度、连接到目标球、显示受力示意图；不可伸长但可松弛。",
   rod: "轻杆：长度、连接到目标球、显示受力示意图；刚性，不可拉长也不可收缩。",
   laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）、显示反射光（默认打开）、最大反射次数（默认 3 次）、折射光线型、反射光线型（实线/虚线/点线/点划线）。反射光默认细虚线，折射光默认实线。",
@@ -2644,9 +2748,11 @@ function tutorialTopic(key) {
   if (specs.length) {
     lines.push("");
     lines.push("默认可调性质（可在「设置 → 首选项」中修改）：");
+    const ppm = editor.scene.meta?.pixelsPerMeter || 60;
     for (const spec of specs) {
       const v = base[spec.key];
-      const shown = typeof v === "boolean" ? (v ? "是" : "否") : String(v);
+      const shown = typeof v === "boolean" ? (v ? "是" : "否")
+        : (spec.dimension ? String(displayNumber(v, spec, ppm)) : String(v));
       const unit = spec.unit ? ` ${spec.unit}` : "";
       lines.push(`  · ${spec.label || PROP_LABELS[spec.key] || spec.key}：${shown}${unit}`);
     }
@@ -3065,7 +3171,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.2.1",
+  version: "1.3.0",
   buildPreset,
   defaultProps,
   records,

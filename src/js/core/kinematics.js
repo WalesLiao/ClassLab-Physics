@@ -22,7 +22,7 @@
  * （老师演示两次结果不同会被当场质疑）。默认子步 1/240 s。
  */
 
-import { normalizeArcRange } from "./geometry.js";
+import { normalizeArcRange, userScaleOf } from "./geometry.js";
 
 /** 默认重力加速度（m/s²） */
 export const G = 9.8;
@@ -164,6 +164,8 @@ export function buildWorld(scene) {
   let groundY = scene.canvas?.height ?? 720;
   const groundEl = scene.elements.find((e) => e.type === "ground");
   if (groundEl) groundY = groundEl.y;
+  const groundFriction = Math.max(0, Number.isFinite(groundEl?.props?.friction) ? groundEl.props.friction : 0);
+  const groundElasticity = Math.max(0, Math.min(1, Number.isFinite(groundEl?.props?.elasticity) ? groundEl.props.elasticity : 1));
 
   // 倾角范围 0~360° → 物理上归一到 (-90,90]（同一条直线的上升方向；法向始终朝上）。
   // 滑轨、圆形滑轨与 1.2.0 的倾斜传送带都使用同一套角度约定。
@@ -181,12 +183,13 @@ export function buildWorld(scene) {
     .filter((e) => e.type === "conveyor")
     .map((e) => {
       const angle = (normalizeTrackAngle(e.props?.angle ?? 0) * Math.PI) / 180;
+      const k = userScaleOf(e);
       return {
         el: e,
         x: e.x,
         y: e.y,
-        len: e.props?.length ?? 320,
-        height: e.props?.height ?? 14,
+        len: (e.props?.length ?? 320) * k,
+        height: (e.props?.height ?? 14) * k,
         angle,
         tx: Math.cos(angle), ty: -Math.sin(angle),
         nx: -Math.sin(angle), ny: -Math.cos(angle),
@@ -204,7 +207,7 @@ export function buildWorld(scene) {
       el: e,
       x: e.x,
       y: e.y,
-      len: e.props?.length ?? 320,
+      len: (e.props?.length ?? 320) * userScaleOf(e),
       angle: (normalizeTrackAngle(e.props?.angle ?? 30) * Math.PI) / 180,
       friction: e.props?.friction ?? 0,
       elasticity: clampElasticity(e.props?.elasticity),
@@ -217,7 +220,7 @@ export function buildWorld(scene) {
       el: e,
       x: e.x,
       y: e.y,
-      len: e.props?.length ?? 300,
+      len: (e.props?.length ?? 300) * userScaleOf(e),
       rot: ((e.rot || 0) * Math.PI) / 180,
       elasticity: clampElasticity(e.props?.elasticity),
     }));
@@ -231,7 +234,7 @@ export function buildWorld(scene) {
         el: e,
         x: e.x,
         y: e.y,
-        radius: e.props?.radius ?? 120,
+        radius: (e.props?.radius ?? 120) * userScaleOf(e),
         arcStart: arc.start,
         arcEnd: arc.end,
         arcFull: arc.full,
@@ -249,7 +252,8 @@ export function buildWorld(scene) {
   for (const e of scene.elements) {
     if (e.type !== "ramp") continue;
     const ang = ((e.props?.angle ?? 30) * Math.PI) / 180;
-    const len = e.props?.length ?? 260;
+    const k = userScaleOf(e);
+    const len = (e.props?.length ?? 260) * k;
     const x0 = e.x - len / 2;
     const y0 = e.y;
     const x1 = x0 + len * Math.cos(ang);
@@ -262,13 +266,13 @@ export function buildWorld(scene) {
       half: len / 2,
     });
     // 末端水平小段（画的时候就是 30px）。略缩 1px，避免把恰好在出口的球"托住"。
-    const ledge = 30;
+    const ledge = 30 * k;
     if (ledge > 2) {
       rampSegments.push({
         el: e,
         cx: x1 + ledge / 2, cy: y1,
         tx: 1, ty: 0, nx: 0, ny: -1,
-        half: ledge / 2 - 1,
+        half: ledge / 2 - k,
       });
     }
   }
@@ -337,7 +341,7 @@ export function buildWorld(scene) {
         alive: true,
       },
       params: { g: phys.g, drag: phys.drag, dragType: phys.dragType, mass },
-      radius: Number.isFinite(p.radius) ? p.radius : 10,
+      radius: (Number.isFinite(p.radius) ? p.radius : 10) * userScaleOf(el),
       restitution: Number.isFinite(p.restitution) ? p.restitution : 0,
       // 锚定（老师 2026-12-18）：用胶水粘在画布上，不受重力/碰撞/约束影响。
       // 与 locked（仅禁止拖动）是两个独立功能。
@@ -350,7 +354,7 @@ export function buildWorld(scene) {
   if (!bodies.length) warnings.push("场景里没有运动体（ball）");
 
   return {
-    bodies, groundY, phys, ppm, conveyors, smoothTracks, inclines, circularTracks, pulleys, constraints, warnings,
+    bodies, groundY, groundFriction, groundElasticity, phys, ppm, conveyors, smoothTracks, inclines, circularTracks, pulleys, constraints, warnings,
     rampSegments,
     hasCollidable: bodies.some((b) => b.el.props?.collidable === true),
     // 挂在滑轮上的球：斜面约束只给支持力，切向由滑轮系统统一给（避免重力分力算两遍）
@@ -488,6 +492,7 @@ export function advance(scene, runtime, dt, opts = {}) {
       let onConveyor = null;
       if (world.conveyors) {
         for (const cv of world.conveyors) {
+          if (cv.el.props?.collidable === false) continue;
           const dx = rt.state.x - cv.x, dy = rt.state.y - cv.y;
           const along = dx * cv.tx + dy * cv.ty;
           // 球心到皮带上表面的有符号距离（沿法向，正=在皮带上方）
@@ -544,24 +549,35 @@ export function advance(scene, runtime, dt, opts = {}) {
         if (!rt.landing) {
           rt.landing = { x: rt.state.x, vx: rt.state.vx, t: rt.state.t };
         }
+        const beforeFloorVy = rt.state.vy;
+        const floorElasticity = Math.max(0, Math.min(1, b.restitution * world.groundElasticity));
         if (onConveyor) {
           rt.state.vy = 0;
-        } else if (rt.restitution > 0) {
-          rt.state.vy = -rt.state.vy * rt.restitution;
+        } else if (floorElasticity > 0 && rt.state.vy > 0) {
+          rt.state.vy = -rt.state.vy * floorElasticity;
           // 速度太小就停住，避免无限小幅弹跳
           if (Math.abs(rt.state.vy) < 20) {
             rt.state.vy = 0;
-            rt.landed = true;
           }
         } else {
           rt.state.vy = 0;
-          rt.state.vx = 0;
-          rt.landed = true;
+          if (world.groundFriction <= 0) rt.state.vx = 0;
+        }
+        if (!onConveyor) {
+          // 地面摩擦使用接触正压力：法向冲量 Jn = m·Δvy，f≤μN 对应 |Δvx|≤μ·Δvy。
+          const normalDv = Math.max(0, beforeFloorVy - rt.state.vy);
+          if (world.groundFriction > 0 && normalDv > 0) {
+            const maxDvx = world.groundFriction * normalDv;
+            if (Math.abs(rt.state.vx) <= maxDvx) rt.state.vx = 0;
+            else rt.state.vx -= Math.sign(rt.state.vx) * maxDvx;
+          }
+          rt.landed = Math.abs(rt.state.vy) < 1e-9 && Math.abs(rt.state.vx) < 1e-9;
         }
       }
 
       // ---- 斜面约束：球压在斜面上时受支持力，只沿斜面下滑 ----
       for (const inc of world.inclines || []) {
+        if (inc.el.props?.collidable === false) continue;
         // 斜面方向（沿斜面向上=右上），法向（垂直斜面向上=左上）
         const tx = Math.cos(inc.angle);
         const ty = -Math.sin(inc.angle); // 屏幕 y 向下：右端高 ⇒ ty<0
@@ -573,7 +589,7 @@ export function advance(scene, runtime, dt, opts = {}) {
         if (Math.abs(along) > inc.len / 2) continue;
         // 到斜面的有符号距离（沿法向，正=在斜面上方）
         const signed = dx * nx + dy * ny;
-        if (signed >= -b.radius && signed < b.radius * 2) {
+        if (signed >= -b.radius && signed <= b.radius + 1e-6) {
           // 已经在滑轨上（上一子步接触/初始贴合）时是持续约束，不能每步都当新碰撞反弹；
           // 只有从自由飞行新撞上滑轨时才使用本滑轨的弹性。
           const prevSigned = (prevX - inc.x) * nx + (prevY - inc.y) * ny;
@@ -637,7 +653,7 @@ export function advance(scene, runtime, dt, opts = {}) {
         const along = dx * seg.tx + dy * seg.ty;
         if (along < -seg.half || along > seg.half) continue;
         const signed = dx * seg.nx + dy * seg.ny;
-        if (signed >= -b.radius && signed < b.radius * 2) {
+        if (signed >= -b.radius && signed <= b.radius + 1e-6) {
           const vn = rt.state.vx * seg.nx + rt.state.vy * seg.ny;
           if (vn > 1e-9) continue; // 已离开斜槽表面，不再推回
           const push = b.radius - signed;
@@ -657,6 +673,7 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       // ---- 平滑轨约束：球压在轨道上时，法向速度清零（沿轨道滑动）----
       for (const tr of world.smoothTracks || []) {
+        if (tr.el.props?.collidable === false) continue;
         // 轨道在本地坐标 x 方向，旋转 rot 后法向是 (-sin, cos)
         const nx = -Math.sin(tr.rot);
         const ny = Math.cos(tr.rot);
@@ -707,6 +724,7 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       // ---- 圆形滑轨约束：球被约束在圆弧上（内/外侧法向约束）----
       for (const tr of world.circularTracks || []) {
+        if (tr.el.props?.collidable === false) continue;
         const dx = rt.state.x - tr.x;
         const dy = rt.state.y - tr.y;
         const dist = Math.hypot(dx, dy) || 1;

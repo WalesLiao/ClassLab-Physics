@@ -85,6 +85,8 @@ function withTransform(ctx, el, fn) {
     "readingTool",
     // 力学约束元件按世界尺寸画（长度/半径是像素）
     "smoothTrack", "incline", "track", "circularTrack", "rope", "rod", "pulley",
+    // 小球的物理半径就是绘制半径（否则碰撞箱会比画面小 SIZE 倍）
+    "ball", "pendulumBob",
     // 光学元件按世界尺寸画（老师 2026-12-19）
     "laser", "glassBlock", "doubleSlit", "opticalScreen", "lightRay",
     "opticalBench", "shieldTube",
@@ -2785,6 +2787,12 @@ export function elementBounds(el) {
   if (el.type === "incline" || el.type === "track") {
     const lb = inclineBoxLocal(el);
     return { x: el.x - lb.hx * k, y: el.y - lb.hh * k, w: lb.hx * 2 * k, h: lb.hh * 2 * k };
+  }
+  // 运动小球/摆球：命中框就是按 scale 缩放后的真实球面。
+  if (el.type === "ball" || el.type === "pendulumBob") {
+    const rad = (Number.isFinite(el.props?.radius) ? el.props.radius : (el.type === "ball" ? 10 : 12)) * k;
+    const pad = 3 * k;
+    return { x: el.x - rad - pad, y: el.y - rad - pad, w: (rad + pad) * 2, h: (rad + pad) * 2 };
   }
   // 平滑轨（可旋转）按实际长度给边界，避免调色板缩略图和命中框只覆盖中间一小块。
   if (el.type === "smoothTrack") {
