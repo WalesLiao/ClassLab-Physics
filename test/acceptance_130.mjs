@@ -145,7 +145,15 @@ try {
     ed.loadScene(baseG); await wait(30);
     const tg = ed.scene.elements.find(e => e.id === "TG");
     const groundSnap = ed._snapRailToNeighbors(tg, 400, 596, 12);
-    return { before, after, afterMax, snap, groundSnap };
+    const baseC = window.__classlab.buildPreset("projectile"); baseC.wires = [];
+    baseC.elements = [
+      mk("ground", "G1", 640, 600, { length: 2000 }),
+      mk("circularTrack", "CG", 400, 480, { radius: 120, thickness: 8, anchored: false }),
+    ];
+    ed.loadScene(baseC); await wait(30);
+    const cg = ed.scene.elements.find(e => e.id === "CG");
+    const circleSnap = ed._snapRailToNeighbors(cg, 400, 480, 12);
+    return { before, after, afterMax, snap, groundSnap, circleSnap };
   })()`);
   ok("变阻器属性有接入电阻滑块，默认 R=10Ω、max=20",
     ui2.before && ui2.before.value === "10" && ui2.before.max === "20", JSON.stringify(ui2.before));
@@ -157,8 +165,10 @@ try {
       && !ui2.afterMax.labels.includes("滑片比例"), JSON.stringify(ui2.afterMax));
   ok("滑轨拖到距相邻端点 10px 时自动吸附到 x=500",
     ui2.snap?.snapped === true && Math.abs(ui2.snap.x - 500) < 1e-6, JSON.stringify(ui2.snap));
-  ok("轨道拖近地面时自动贴附：顶面贴地面（厚度10 → 中心 y=605）",
-    ui2.groundSnap?.snapped === true && Math.abs(ui2.groundSnap.y - 605) < 1e-6, JSON.stringify(ui2.groundSnap));
+  ok("轨道拖近地面时自动吸附落地：实体底边贴地（厚度10 → 中心 y=595）",
+    ui2.groundSnap?.snapped === true && Math.abs(ui2.groundSnap.y - 595) < 1e-6, JSON.stringify(ui2.groundSnap));
+  ok("整圆轨道也可自动吸附落地：圆心 y=600−120−8/2=476",
+    ui2.circleSnap?.snapped === true && Math.abs(ui2.circleSnap.y - 476) < 1e-6, JSON.stringify(ui2.circleSnap));
 
   console.log("── 轨道自由下落与地面属性 ─────────────────────────");
   const groundUi = await c.eval(`(async () => {

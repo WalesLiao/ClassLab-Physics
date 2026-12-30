@@ -304,6 +304,35 @@ test("首次接触略偏离轨面后仍写入接触记忆：V 形接缝不再速
   assert((max - min) / Math.abs(min) < 0.005, `过接缝前后机械能变化应 <0.5%，实际 ${(max-min)/Math.abs(min)*100}%`);
 });
 
+test("未锚定轨道/圆形滑轨被小球碰撞后会获得速度（有限质量反冲）", () => {
+  const runTrack = () => {
+    const s = makeScene([
+      elem("ground", "G1", 640, 600, { length: 2000, friction: 0, elasticity: 0 }),
+      elem("track", "T1", 200, 595, { length: 200, angle: 0, thickness: 10, mass: 1, elasticity: 0, anchored: false }),
+      elem("ball", "b1", 60, 590, { v0: 2, angle: 0, radius: 10, mass: 1, restitution: 0 }),
+    ], { g: 0 });
+    const { rt } = runtime(s);
+    for (let i = 0; i < 90; i++) advance(s, rt, 1 / 240, { substeps: 1 });
+    return { ss: rt._supportStates.get("T1"), b: rt.get("b1").state, el: s.elements.find((e) => e.id === "T1") };
+  };
+  const t = runTrack();
+  near(t.ss.vx, 60, 0.5, "轨道被撞后应获得 60px/s 水平速度");
+  near(t.b.vx, 60, 0.5, "等质量 e0 对撞后小球应与轨道共速");
+  assert(t.el.x > 202, `轨道位置应被推动，实际 x=${t.el.x}`);
+  near(t.ss.vx * 1 + t.b.vx * 1, 120, 0.5, "两体总水平动量应守恒");
+
+  const s = makeScene([
+    elem("ground", "G1", 640, 600, { length: 2000, friction: 0, elasticity: 0 }),
+    elem("circularTrack", "C1", 400, 476, { radius: 120, thickness: 8, mass: 1, elasticity: 0, anchored: false }),
+    elem("ball", "b1", 200, 590, { v0: 2, angle: 0, radius: 10, mass: 1, restitution: 0 }),
+  ], { g: 0 });
+  const r = runtime(s);
+  for (let i = 0; i < 260; i++) advance(s, r.rt, 1 / 240, { substeps: 1 });
+  const cs = r.rt._supportStates.get("C1");
+  assert(Math.hypot(cs.vx, cs.vy) > 10, `未锚定圆形滑轨应被撞后获得速度，实际 vx=${cs.vx} vy=${cs.vy}`);
+  assert(r.rt.get("b1").state.vx < 119, "碰撞后小球应减速（动量传给圆环）");
+});
+
 test("地面↔水平滑轨结点平滑：进入/离开轨道保持速度，不撞端面不丢能量", () => {
   // 轨道顶面与地面齐平（中心 y=地面600+半厚5），球心在地面/轨道顶面都是 590。
   const s = makeScene([

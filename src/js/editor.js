@@ -33,6 +33,7 @@ import {
 import { stepSimulation, createRuntime, detectDomain } from "./core/sim.js";
 import { History, cloneScene } from "./core/history.js";
 import { getPreferences, matchesShortcut } from "./core/prefs.js";
+import { railBottomY } from "./core/kinematics.js";
 import { wavelengthColor } from "./core/optics.js";
 import { normalizeArcRange, userScaleOf } from "./core/geometry.js";
 
@@ -2544,7 +2545,8 @@ export class Editor {
       return { x: nx, y: ny, snapped: false, target: null };
     }
     const mine = this._railNodePoints(el, nx, ny);
-    if (!mine.length) return { x: nx, y: ny, snapped: false, target: null };
+    // 完整圆没有端点结点，但仍可按实体底边吸附地面。
+    if (!mine.length && el.type !== "circularTrack") return { x: nx, y: ny, snapped: false, target: null };
     const limit = thresholdPx / (this.view.scale || 1);
     let best = null;
     for (const other of this.scene.elements) {
@@ -2555,36 +2557,19 @@ export class Editor {
         if (d <= limit && (!best || d < best.d)) best = { d, dx: b.x - a.x, dy: b.y - a.y, x: b.x, y: b.y };
       }
     }
-    // 地面也是可衔接的支撑面：拖动轨道/传送带靠近地面时，让接触面（上表面）自动贴到地面顶面。
-    if (["track", "incline", "smoothTrack", "conveyor", "circularTrack"].includes(el.type)) {
-      const sc = userScaleOf(el);
-      let nyTop = 0, halfT = 0;
-      if (el.type === "track" || el.type === "incline") {
-        const a = (normAngleDeg(el.props?.angle ?? 30) * Math.PI) / 180;
-        nyTop = -Math.cos(a);
-        halfT = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 10) * sc / 2;
-      } else if (el.type === "smoothTrack") {
-        const a = ((el.rot || 0) * Math.PI) / 180;
-        nyTop = -Math.cos(a);
-        halfT = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) * sc / 2;
-      } else if (el.type === "circularTrack") {
-        halfT = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) * sc / 2;
-      }
-      for (const g of this.scene.elements) {
-        if (!g || g.type !== "ground") continue;
-        const glen = Number.isFinite(g.props?.length) ? g.props.length * userScaleOf(g) : 3840;
-        for (const a of mine) {
-          if (Math.abs(a.x - g.x) > glen / 2) continue;
-          const surfaceY = el.type === "conveyor"
-            ? a.y
-            : el.type === "circularTrack"
-              ? a.y + Math.sin(Math.atan2(a.y - ny, a.x - nx)) * halfT
-              : a.y + nyTop * halfT;
-          const dy = g.y - surfaceY;
-          const d = Math.abs(dy);
-          if (d <= limit && (!best || d < best.d)) best = { d, dx: 0, dy, x: a.x, y: g.y };
-        }
-      }
+    // 地面吸附：像正常物体一样让实体**底边**落在地面上（不能把中心埋到地面下方）。
+    // 完整圆形轨道没有端点也可吸附；轨道/传送带则需至少一个端点在地面长度范围内。
+    const nearGroundEdge = railBottomY({ ...el, x: nx, y: ny });
+    for (const g of this.scene.elements) {
+      if (!g || g.type !== "ground") continue;
+      const glen = Number.isFinite(g.props?.length) ? g.props.length * userScaleOf(g) : 3840;
+      const inside = el.type === "circularTrack"
+        ? Math.abs(nx - g.x) <= glen / 2
+        : mine.some((a) => Math.abs(a.x - g.x) <= glen / 2);
+      if (!inside) continue;
+      const dy = g.y - nearGroundEdge;
+      const d = Math.abs(dy);
+      if (d <= limit && (!best || d < best.d)) best = { d, dx: 0, dy, x: nx, y: g.y };
     }
     if (!best) return { x: nx, y: ny, snapped: false, target: null };
     return { x: nx + best.dx, y: ny + best.dy, snapped: true, target: { x: best.x, y: best.y } };
