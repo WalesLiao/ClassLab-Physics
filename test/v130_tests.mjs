@@ -22,10 +22,13 @@ function makeScene(elements, meta = {}) {
   s.elements = elements; s.wires = [];
   return s;
 }
-const elem = (type, id, x, y, props = {}, rot = 0) => ({
-  id, type, x, y, rot, label: id,
-  props: { ...defaultProps(type), ...props }, terminals: [], style: {},
-});
+const railTypes = new Set(["track", "incline", "smoothTrack", "circularTrack", "conveyor"]);
+const elem = (type, id, x, y, props = {}, rot = 0) => {
+  const el = { id, type, x, y, rot, label: id, props: { ...defaultProps(type), ...props }, terminals: [], style: {} };
+  // 1.3.3 起未锚定轨道始终自由下落；与轨道有关的旧静态测试默认显式锚定。
+  if (railTypes.has(type) && props.anchored !== false) { el.props.anchored = true; el.locked = true; }
+  return el;
+};
 function runtime(scene) {
   const w = buildWorld(scene), rt = new Map();
   for (const b of w.bodies) rt.set(b.id, { state: { ...b.state }, trace: [], landed: false });
@@ -37,6 +40,13 @@ test("所有内置类型默认 scale=1，坐标不是 undefined", () => {
   for (const type of ["ball", "track", "conveyor", "circularTrack", "laser", "resistor", "graph"]) {
     assert(defaultProps(type).scale === 1, `${type} scale 默认应为 1`);
   }
+});
+
+test("抛射角 180° + 初速度 2m/s 产生向左初速度（速度可反向）", () => {
+  const s = makeScene([elem("ball", "b1", 400, 300, { v0: 2, angle: 180, mass: 1, radius: 10 })], { g: 0 });
+  const b = buildWorld(s).bodies[0];
+  near(b.state.vx, -120, 1e-9, "180° 初速度 vx");
+  near(b.state.vy, 0, 1e-9, "180° 初速度 vy");
 });
 
 test("轨道长度、球半径和命中框同步乘 props.scale", () => {
@@ -79,7 +89,8 @@ test("track 弹性 1 连续反弹速度不衰减", () => {
   }
   assert(speeds.length >= 4, `应至少检测到 4 次反弹，实际 ${speeds.length}`);
   for (const sp of speeds) near(sp, speeds[0], 0.3, "连续反弹速度应一致");
-  near(speeds[0], Math.sqrt(2 * 9.8 * 60 * 190), 0.5, "首次反弹速度应等于落体公式");
+  // 轨道厚度 10 → 球心接触高度 400-5-10=385，落体距离 185px。
+  near(speeds[0], Math.sqrt(2 * 9.8 * 60 * 185), 0.5, "首次反弹速度应等于落体公式");
 });
 
 test("弹性按两体乘积：球/轨都为 1 才反弹，只有一个为 1 时不反弹", () => {
@@ -114,14 +125,56 @@ test("轨道的下表面也能与上冲小球碰撞（上下双面）", () => {
     for (let i = 0; i < 120; i++) {
       advance(s, rt, 1 / 240, { substeps: 1 });
       const st = rt.get("b1").state;
-      if (st.vy > 0) { hit = true; near(st.y, 410, 0.2, `${type} 下表面接触位置`); near(st.vy, 60, 0.2); break; }
+      if (st.vy > 0) {
+        hit = true;
+        const halfT = defaultProps(type).thickness / 2;
+        near(st.y, 410 + halfT, 0.2, `${type} 下表面接触位置（含厚度）`);
+        near(st.vy, 60, 0.2);
+        break;
+      }
     }
     assert(hit, `${type} 下表面应挡住小球`);
   }
 });
 
+test("轨道两端端面也参与侧向碰撞（厚度碰撞盒一致）", () => {
+  const s = makeScene([
+    elem("track", "T1", 400, 300, { length: 240, angle: 0, thickness: 10, friction: 0, elasticity: 1 }),
+    elem("ball", "b1", 540, 300, { v0: 1, angle: 180, radius: 10, restitution: 1 }),
+  ], { g: 0 });
+  const { rt } = runtime(s);
+  let hit = null;
+  for (let i = 0; i < 80; i++) {
+    advance(s, rt, 1 / 240, { substeps: 1 });
+    const st = rt.get("b1").state;
+    if (st.vx > 0 && hit === null) hit = { x: st.x, vx: st.vx };
+  }
+  assert(hit && Math.abs(hit.x - 530) < 0.2, `应在右端面 x=530 被弹回，实际 ${JSON.stringify(hit)}`);
+  near(hit.vx, 60, 0.5, "侧向弹性反射应恢复 1m/s");
+});
+
+test("传送带下表面与两端端面也能各方向碰撞", () => {
+  function hitRun(ball, axis) {
+    const cv = elem("conveyor", "CV", 500, 300, { length: 200, height: 14, angle: 0, speed: 0, friction: 0.2, elasticity: 1, mass: 1 });
+    cv.locked = true;
+    const s = makeScene([cv, ball], { g: 0 });
+    const { rt } = runtime(s);
+    for (let i = 0; i < 120; i++) {
+      advance(s, rt, 1 / 240, { substeps: 1 });
+      const st = rt.get(ball.id).state;
+      if (axis === "y" ? st.vy > 0 : st.vx > 0) return st;
+    }
+    return null;
+  }
+  const under = hitRun(elem("ball", "b1", 500, 340, { v0: 1, angle: 90, radius: 10, restitution: 1 }), "y");
+  assert(under && Math.abs(under.y - 317) < 0.2 && under.vy > 59, `传送带下表面应反弹，实际 ${JSON.stringify(under)}`);
+  const side = hitRun(elem("ball", "b2", 620, 300, { v0: 1, angle: 180, radius: 10, restitution: 1 }), "x");
+  assert(side && Math.abs(side.x - 610) < 0.2 && side.vx > 59 && Math.abs(side.y - 300) < 0.2,
+    `传送带右端面应侧向反弹，实际 ${JSON.stringify(side)}`);
+});
+
 test("下落轨道会撞到下方小球并停在其上，不会穿透或把球压进地面", () => {
-  const track = elem("track", "T1", 400, 100, { length: 240, angle: 0, friction: 0, elasticity: 0, mass: 1 });
+  const track = elem("track", "T1", 400, 100, { length: 240, angle: 0, friction: 0, elasticity: 0, mass: 1, anchored: false });
   const ball = elem("ball", "b1", 400, 585, { v0: 0, angle: 0, radius: 15, mass: 1, restitution: 0 });
   const s = makeScene([
     elem("ground", "G1", 640, 600, { length: 2000, friction: 0, elasticity: 0 }),
@@ -129,7 +182,7 @@ test("下落轨道会撞到下方小球并停在其上，不会穿透或把球�
   ], { g: 9.8 });
   const { rt } = runtime(s);
   for (let i = 0; i < 500; i++) advance(s, rt, 1 / 240, { substeps: 1 });
-  near(track.y, 570, 0.1, "轨道应停在小球顶部（585-15）");
+  near(track.y, 565, 0.1, "轨道应停在小球顶部（585-15-轨道半厚5）");
   near(rt.get("b1").state.y, 585, 0.1, "小球应停留在地面，不被压入地下");
 });
 
@@ -179,11 +232,11 @@ test("所有物体始终参与碰撞：旧 collidable=false 也不能穿过轨�
   ], { g: 9.8 });
   const { rt } = runtime(s);
   for (let i = 0; i < 240; i++) advance(s, rt, 1 / 240, { substeps: 1 });
-  near(rt.get("b1").state.y, 390, 0.1, "小球应被轨道挡住");
+  near(rt.get("b1").state.y, 385, 0.1, "小球应被有厚度的轨道上表面挡住");
 });
 
-test("未锚定轨道受重力下落到地面，锚定轨道保持不动", () => {
-  const free = elem("track", "FREE", 400, 100, { length: 240, angle: 0 });
+test("未锚定轨道从上方落向地面时被挡住，锚定轨道保持不动", () => {
+  const free = elem("track", "FREE", 400, 100, { length: 240, angle: 0, anchored: false });
   const fixed = elem("track", "FIX", 800, 100, { length: 240, angle: 0, anchored: true });
   fixed.locked = true;
   const s = makeScene([
@@ -193,22 +246,29 @@ test("未锚定轨道受重力下落到地面，锚定轨道保持不动", () =>
   const { rt } = runtime(s);
   assert(Math.abs(free.y - 100) < 1e-9, "初始未锚定轨道仍应在高处");
   for (let i = 0; i < 400; i++) advance(s, rt, 1 / 240, { substeps: 1 });
-  const b = elementBounds(free);
-  assert(free.y > 400, `未锚定轨道应下落，实际 y=${free.y}`);
-  near(b.y + b.h, 600, 0.05, "轨道底边应停在地面");
+  near(free.y, 595, 0.2, "未锚定轨道停在 地面600-半厚5");
+  assert(rt._supportStates.get("FREE").resting === true && rt._supportStates.get("FREE").vy === 0, "轨道落在地面上后应静止");
   near(fixed.y, 100, 1e-9, "锚定轨道不应受重力移动");
   assert((rt._supportStates?.get("FREE")?.trace?.length || 0) > 10, "轨道下落后应记录轨迹点");
 });
 
-test("只有在地面上方的未锚定轨道才受重力：地面以下的轨道不移动", () => {
-  const low = elem("track", "LOW", 400, 560, { length: 240, angle: 0 });
+test("地面以下的未锚定轨道也继续自由下落（不受地面影响）", () => {
+  const low = elem("track", "LOW", 400, 560, { length: 240, angle: 0, anchored: false });
   const s = makeScene([
     elem("ground", "G1", 640, 500, { length: 2000, elasticity: 0, friction: 0 }),
     low,
   ], { g: 9.8 });
   const { rt } = runtime(s);
   for (let i = 0; i < 120; i++) advance(s, rt, 1 / 240, { substeps: 1 });
-  near(low.y, 560, 1e-9, "地面以下的轨道不应被吸到地面或继续下落");
+  assert(low.y > 630, `地面以下的未锚定轨道也应继续下落，实际 y=${low.y}`);
+});
+
+test("没有地面时未锚定轨道也始终受重力下落", () => {
+  const free = elem("track", "FREE", 400, 100, { length: 240, angle: 0, anchored: false });
+  const s = makeScene([free], { g: 9.8 });
+  const { rt } = runtime(s);
+  for (let i = 0; i < 400; i++) advance(s, rt, 1 / 240, { substeps: 1 });
+  assert(free.y > 700, `无地面时也应下落，实际 y=${free.y}`);
 });
 
 test("小球在地面摩擦为 0 时能持续水平滑动", () => {
@@ -220,6 +280,48 @@ test("小球在地面摩擦为 0 时能持续水平滑动", () => {
   for (let i = 0; i < 24; i++) advance(s, rt, 1 / 240, { substeps: 1 });
   near(rt.get("b1").state.vx / 60, 2, 0.01, "无摩擦地面水平速度应保持");
   assert(rt.get("b1").state.x > 402, "无摩擦地面小球应继续滑动");
+});
+
+test("首次接触略偏离轨面后仍写入接触记忆：V 形接缝不再速度减半", () => {
+  const A = elem("track", "A", 400, 300, { length: 300, angle: 330, friction: 0, elasticity: 1, mass: 1, anchored: true });
+  const B = elem("track", "B", 659.8076, 300, { length: 300, angle: 30, friction: 0, elasticity: 1, mass: 1, anchored: true });
+  const ball = elem("ball", "b1", 277.6, 212.0, { radius: 10, mass: 1, restitution: 0, v0: 0 });
+  const s = makeScene([A, B, ball], { g: 9.8 });
+  const { rt } = runtime(s);
+  let min = Infinity, max = -Infinity, touched = false, crossed = false;
+  for (let i = 0; i < 420; i++) {
+    advance(s, rt, 1 / 240, { substeps: 1 });
+    const st = rt.get("b1").state;
+    const contacts = rt.get("b1")._trackContacts || new Set();
+    if (contacts.has("A")) touched = true;
+    if (touched && contacts.has("B")) crossed = true;
+    if (touched) {
+      const E = 0.5 * (st.vx * st.vx + st.vy * st.vy) - 588 * st.y;
+      min = Math.min(min, E); max = Math.max(max, E);
+    }
+  }
+  assert(touched && crossed, "球应沿 A 滑到 B（经过接缝）");
+  assert((max - min) / Math.abs(min) < 0.005, `过接缝前后机械能变化应 <0.5%，实际 ${(max-min)/Math.abs(min)*100}%`);
+});
+
+test("地面↔水平滑轨结点平滑：进入/离开轨道保持速度，不撞端面不丢能量", () => {
+  // 轨道顶面与地面齐平（中心 y=地面600+半厚5），球心在地面/轨道顶面都是 590。
+  const s = makeScene([
+    elem("ground", "G1", 640, 600, { length: 2000, friction: 0, elasticity: 0 }),
+    elem("track", "T1", 200, 605, { length: 200, angle: 0, thickness: 10, elasticity: 0, friction: 0, anchored: true }),
+    elem("ball", "b1", 340, 590, { v0: 2, angle: 180, radius: 10, restitution: 0 }),
+  ], { g: 0 });
+  const { rt } = runtime(s);
+  let onTrack = false, backOnGround = false;
+  for (let i = 0; i < 600; i++) {
+    advance(s, rt, 1 / 240, { substeps: 1 });
+    const c = rt.get("b1")._trackContacts || new Set();
+    if (c.has("T1") && !c.has("__ground__")) onTrack = true;
+    if (onTrack && c.has("__ground__")) backOnGround = true;
+    near(Math.abs(rt.get("b1").state.vx), 120, 0.01, "衔接全程水平速度应保持 2m/s");
+  }
+  assert(onTrack && backOnGround, "球应经由地面→轨道→地面两个结点");
+  near(rt.get("b1").state.y, 590, 0.01, "全程贴地面/轨顶高度");
 });
 
 console.log(`\n通过 ${pass}  失败 ${fail}`);

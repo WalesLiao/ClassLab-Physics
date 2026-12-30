@@ -37,6 +37,8 @@ try {
     await selectById(ball.id);
     const sf = fieldByLabel("缩放");
     const scaleVal = sf?.querySelector('input[type="number"]')?.value ?? null;
+    const angleRange = fieldByLabel("抛射角")?.querySelector('input[type="range"]');
+    const angleMin = angleRange?.min ?? null, angleMax = angleRange?.max ?? null;
     const hasCollidableField = [...document.querySelectorAll("#inspect-body .field label")]
       .some(l => l.textContent.includes("参与碰撞"));
     const colorField = fieldByLabel("小球颜色");
@@ -77,9 +79,10 @@ try {
     const speedInput = fieldByLabel("运行速度")?.querySelector('input[type="number"]');
     speedInput.value = "3"; speedInput.dispatchEvent(new Event("change", { bubbles: true })); await wait(40);
     const speedRaw = ed.scene.elements.find(e => e.id === cv.id).props.speed;
-    return { scaleVal, hasCollidableField, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
+    return { scaleVal, angleMin, angleMax, hasCollidableField, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
   })()`);
   ok("缩放数字框默认显示 1（不再是空白）", ui.scaleVal === "1", ui.scaleVal);
+  ok("抛射角滑块范围是 0–360°（可设置 180° 反向发射）", ui.angleMin === "0" && ui.angleMax === "360", `${ui.angleMin}–${ui.angleMax}`);
   ok("属性面板已删除「参与碰撞」按钮（全部始终参与碰撞）", ui.hasCollidableField === false);
   ok("小球颜色可通过 #RRGGBB 修改", ui.ballColor === "#00ff00", ui.ballColor);
   ok("轨迹颜色可输入无 # 的十六进制码并规范化", ui.traceColor === "#123abc", ui.traceColor);
@@ -134,7 +137,15 @@ try {
     ed.loadScene(base); await wait(30);
     const t2 = ed.scene.elements.find(e => e.id === "T2");
     const snap = ed._snapRailToNeighbors(t2, 510, 300, 12);
-    return { before, after, afterMax, snap };
+    const baseG = window.__classlab.buildPreset("projectile"); baseG.wires = [];
+    baseG.elements = [
+      mk("ground", "G1", 640, 600, { length: 2000 }),
+      mk("track", "TG", 400, 596, { length: 200, angle: 0, thickness: 10, anchored: false }),
+    ];
+    ed.loadScene(baseG); await wait(30);
+    const tg = ed.scene.elements.find(e => e.id === "TG");
+    const groundSnap = ed._snapRailToNeighbors(tg, 400, 596, 12);
+    return { before, after, afterMax, snap, groundSnap };
   })()`);
   ok("变阻器属性有接入电阻滑块，默认 R=10Ω、max=20",
     ui2.before && ui2.before.value === "10" && ui2.before.max === "20", JSON.stringify(ui2.before));
@@ -146,8 +157,10 @@ try {
       && !ui2.afterMax.labels.includes("滑片比例"), JSON.stringify(ui2.afterMax));
   ok("滑轨拖到距相邻端点 10px 时自动吸附到 x=500",
     ui2.snap?.snapped === true && Math.abs(ui2.snap.x - 500) < 1e-6, JSON.stringify(ui2.snap));
+  ok("轨道拖近地面时自动贴附：顶面贴地面（厚度10 → 中心 y=605）",
+    ui2.groundSnap?.snapped === true && Math.abs(ui2.groundSnap.y - 605) < 1e-6, JSON.stringify(ui2.groundSnap));
 
-  console.log("── 轨道落地与地面属性 ─────────────────────────────");
+  console.log("── 轨道自由下落与地面属性 ─────────────────────────");
   const groundUi = await c.eval(`(async () => {
     const ed = window.__classlab.editor, wait = (ms) => new Promise(r => setTimeout(r, ms));
     const pr = window.__classlab.buildPreset("projectile");
@@ -165,25 +178,35 @@ try {
     const initialBottom = eb.elementBounds(tr).y + eb.elementBounds(tr).h;
     ed.paused = false; await wait(1700);
     const tr2 = ed.scene.elements.find(e => e.id === "T1");
-    const bottom = eb.elementBounds(tr2).y + eb.elementBounds(tr2).h;
+    const solidBottom = tr2.y + (10 * 1.5) / 2; // angle=0，厚度 10·scale=1.5 的实体底边
     const traceLen = ed.runtime?.kin?._supportStates?.get("T1")?.trace?.length || 0;
     let traceStrokes = 0;
-    const traceCtx = new Proxy({}, { get(_t, p) { if (p === "stroke") return () => traceStrokes++; return () => {}; }, set() { return true; } });
+    const traceStyles = [];
+    const traceCtx = new Proxy({ strokeStyle: "", lineWidth: 1 }, {
+      get(t, p) {
+        if (p === "stroke") return () => { traceStrokes++; traceStyles.push(String(t.strokeStyle)); };
+        if (p in t) return t[p];
+        return () => {};
+      },
+      set(t, p, v) { t[p] = v; return true; },
+    });
     ed._drawTraces(traceCtx);
     const forceLabels = [];
     const fake = new Proxy({}, { get(_t, p) { if (p === "fillText") return (s) => forceLabels.push(String(s)); return () => {}; }, set() { return true; } });
     ed._drawForces(fake);
     ed.selected = "G1"; ed.selection = ["G1"]; ed._emitChange(); await wait(30);
     const labels = [...document.querySelectorAll("#inspect-body label")].map(x => x.textContent.trim());
-    return { anchored, trackY: tr2.y, initialBottom, bottom, groundY: 600, traceLen, traceStrokes, forceLabels, labels };
+    return { anchored, trackY: tr2.y, initialBottom, bottom: solidBottom, groundY: 600, traceLen, traceStrokes, traceStyles, forceLabels, labels };
   })()`);
   ok("内置实验的固定轨道已显式锚定", groundUi.anchored);
-  ok("未锚定滑轨初始可悬空，运行中受重力下落到地面（包围盒底边=ground.y）",
-    groundUi.initialBottom < groundUi.groundY - 100 && Math.abs(groundUi.bottom - groundUi.groundY) < 0.05,
+  ok("未锚定滑轨从上方受重力下落，被地面挡住停在真实厚度底边",
+    groundUi.initialBottom < groundUi.groundY - 100 && Math.abs(groundUi.bottom - groundUi.groundY) < 0.1,
     JSON.stringify(groundUi));
   ok("轨道下落有轨迹记录，落地受力图含支持力 N",
     groundUi.traceLen > 2 && groundUi.traceStrokes > 0 && groundUi.forceLabels.some(x => /^N /.test(x)),
     JSON.stringify({ traceLen: groundUi.traceLen, traceStrokes: groundUi.traceStrokes, forceLabels: groundUi.forceLabels }));
+  ok("轨道轨迹颜色默认黄色预设不再显示成灰色",
+    groundUi.traceStyles.length > 0 && groundUi.traceStyles.every(s => /255,\s*209,\s*102|#ffd166/i.test(s)), JSON.stringify(groundUi.traceStyles));
   ok("地面属性有摩擦/弹性，没有质量或重力属性",
     groundUi.labels.includes("动摩擦因数 μ") && groundUi.labels.includes("弹性")
       && !groundUi.labels.includes("质量") && !groundUi.labels.includes("重力"),

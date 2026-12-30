@@ -28,10 +28,13 @@ function makeScene(elements, meta = {}) {
   s.wires = [];
   return s;
 }
-const elem = (type, id, x, y, props = {}, rot = 0) => ({
-  id, type, x, y, rot, label: id,
-  props: { ...defaultProps(type), ...props }, terminals: [], style: {},
-});
+const railTypes = new Set(["track", "incline", "smoothTrack", "circularTrack", "conveyor"]);
+const elem = (type, id, x, y, props = {}, rot = 0) => {
+  const el = { id, type, x, y, rot, label: id, props: { ...defaultProps(type), ...props }, terminals: [], style: {} };
+  // 1.3.3 起未锚定轨道始终自由下落；历史滑轨/传送带测试默认锚定以保持静态支架。
+  if (railTypes.has(type) && props.anchored !== false) { el.props.anchored = true; el.locked = true; }
+  return el;
+};
 function runtime(scene) {
   const w = buildWorld(scene), rt = new Map();
   for (const b of w.bodies) rt.set(b.id, { state: { ...b.state }, trace: [], landed: false });
@@ -61,10 +64,10 @@ test("滑轨法向撞击：弹性 1 不损耗速度，弹性 0 贴合不反弹",
     return rt.get("b1").state;
   };
   const e1 = run(1), e0 = run(0);
-  near(e1.y, 350, 0.1, "弹性 1 反弹位置");
+  near(e1.y, 345, 0.1, "弹性 1 反弹位置（含厚度）");
   near(e1.vy, -60, 0.1, "弹性 1 反弹后法向速度");
   near(Math.hypot(e1.vx, e1.vy), 60, 0.1, "弹性 1 速度大小应守恒");
-  near(e0.y, 350, 0.1, "弹性 0 贴轨位置");
+  near(e0.y, 345, 0.1, "弹性 0 贴轨位置（含厚度）");
   near(e0.vy, 0, 0.1, "弹性 0 法向速度应清零");
 });
 
@@ -88,9 +91,9 @@ test("track / smoothTrack 弹性 1 会真正多次反弹（不再被接触带锁
 
 test("滑轨之间继续接触：保留速度大小改变切向，不按新碰撞弹回", () => {
   const s = makeScene([
-    elem("track", "T1", 300, 293, { length: 200, friction: 0, elasticity: 1 }),
+    elem("track", "T1", 300, 298, { length: 200, friction: 0, elasticity: 1 }),
     elem("conveyor", "CV1", 500, 300, { length: 200, height: 14, speed: 120, friction: 0.2, angle: 0 }),
-    elem("track", "T2", 700, 293, { length: 200, friction: 0, elasticity: 1 }),
+    elem("track", "T2", 700, 298, { length: 200, friction: 0, elasticity: 1 }),
     elem("ball", "b1", 300, 283, { v0: 2, angle: 0, mass: 1, radius: 10 }),
   ], { g: 0 });
   const { rt } = runtime(s);
@@ -175,20 +178,24 @@ test("外侧撞击保持在 rho=R+r，不瞬移到内圈", () => {
   const { rt } = runtime(s);
   advance(s, rt, 1 / 240, { substeps: 1 });
   const r = rt.get("b1");
-  near(Math.hypot(r.state.x - 400, r.state.y - 300), 130, 0.05, "外侧撞击位置");
+  near(Math.hypot(r.state.x - 400, r.state.y - 300), 134, 0.05, "外侧撞击位置（R+半厚+r）");
   assert(r.state.y > 400, "球应留在圆环外侧（下方）");
   near(r.state.vy, 60, 0.5, "弹性 1 外侧应反弹离开表面");
 });
 
-test("内侧撞击留在内圈并弹性反弹（R-r）", () => {
+test("内侧撞击留在内圈并弹性反弹（R-半厚-r）", () => {
   const s = makeScene([
     elem("circularTrack", "C1", 400, 300, { radius: 120, arcStart: 0, arcEnd: 360, friction: 0, elasticity: 1 }),
     elem("ball", "b1", 400, 405, { v0: 1, angle: -90, mass: 1, radius: 10, restitution: 1 }),
   ], { g: 0 });
   const { rt } = runtime(s);
-  for (let i = 0; i < 20; i++) advance(s, rt, 1 / 240, { substeps: 1 });
+  let maxDist = 0;
+  for (let i = 0; i < 20; i++) {
+    advance(s, rt, 1 / 240, { substeps: 1 });
+    maxDist = Math.max(maxDist, Math.hypot(rt.get("b1").state.x - 400, rt.get("b1").state.y - 300));
+  }
   const r = rt.get("b1");
-  near(Math.hypot(r.state.x - 400, r.state.y - 300), 110, 0.05, "内侧撞击位置");
+  near(maxDist, 106, 0.05, "内侧撞击位置（R-半厚-r）");
   near(r.state.vy, -60, 0.5, "弹性 1 内侧应反弹向圆心");
 });
 

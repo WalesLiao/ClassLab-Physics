@@ -702,7 +702,7 @@ function fieldsFor(el) {
   } else if (el.type === "ball") {
     f.push({ key: "color", label: "小球颜色", unit: "", colors: BALL_COLOR_PRESETS });
     f.push({ key: "v0", label: "初速度", unit: "m/s", min: 0, max: 50, step: 0.5 });
-    f.push({ key: "angle", label: "抛射角", unit: "°", min: -90, max: 90, step: 5 });
+    f.push({ key: "angle", label: "抛射角", unit: "°", min: 0, max: 360, step: 1 });
     f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
     f.push({ key: "radius", label: "半径", unit: "px", min: 3, max: 40, step: 1 });
     f.push({ key: "restitution", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
@@ -774,6 +774,7 @@ function fieldsFor(el) {
     f.push({ key: "height", label: "高度", unit: "px", min: 4, max: 80, step: 1 });
     f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     f.push({ key: "friction", label: "动摩擦因数 μ", unit: "", min: 0.01, max: 2, step: 0.05 });
+    f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
     f.push({ key: "showForces", label: "显示受力示意图", unit: "", bool: true });
     f.push({ key: "traceColor", label: "轨迹颜色", unit: "", colors: TRACE_COLOR_PRESETS });
@@ -1865,7 +1866,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.3.2";
+const APP_VERSION = "1.3.3";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2166,7 +2167,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.3.2-hd2";
+  img.src = "assets/logo.ico?v=1.3.3-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2648,11 +2649,11 @@ const ELEMENT_GUIDE = {
   ammeter: "电流表：表内阻（Ω）、理想表开关；测量支路电流。",
   voltmeter: "电压表：表内阻（Ω）、理想表开关；测量电压。",
   capacitor: "电容器：电容（F）、初始电压（V），可充放电，用于 RC 暂态实验。",
-  ball: "运动小球：质量、初速度、抛射角、半径（m）、弹性、小球颜色、轨迹颜色、显示受力示意图；小球色与轨迹色既可点色块，也可输入 #RRGGBB（可省略 #）；始终参与碰撞。",
-  ground: "地面：长度（m）、动摩擦因数、弹性；默认铺满画布，承接下落小球/轨道；不参与重力。",
-  conveyor: "传送带：长度（m）、速度（m/s）、高度（m）、倾角（0~360°）、动摩擦因数 μ（0.01~2，不可为 0）、质量、轨迹颜色、显示受力示意图；始终参与碰撞；未锚定且在地面上方时受重力下落，自身受力图在几何中心。",
-  track: "滑轨：轨道长度（m）、倾角、摩擦系数、弹性（默认 0）、质量、轨迹颜色、显示受力示意图；始终参与碰撞，上下两面都可碰撞；有效弹性=两物体弹性乘积，双方都 1 才完全弹性；未锚定且在地面上方时受重力下落，端点结点自动吸附，自身受力图含重力、支持力与反作用力。",
-  circularTrack: "圆形滑轨：半径（m）、起止角、摩擦、弹性（默认 0）、质量、轨迹颜色、显示受力示意图；始终参与碰撞，内外两侧均可运动，未锚定且在地面上方时受重力下落，弧段与缩略图一致。",
+  ball: "运动小球：质量、初速度、抛射角（0~360°）、半径（m）、弹性、小球颜色、轨迹颜色、显示受力示意图；180° 可反向发射；小球色与轨迹色既可点色块，也可输入 #RRGGBB（可省略 #）；始终参与碰撞。",
+  ground: "地面：长度（m）、动摩擦因数、弹性；默认铺满画布，承接下落小球/轨道；只从上方挡住下落物体，已在地面下方的物体会继续下落；不参与重力。",
+  conveyor: "传送带：长度（m）、速度（m/s）、高度（m）、倾角（0~360°）、动摩擦因数 μ（0.01~2，不可为 0）、弹性、质量、轨迹颜色、显示受力示意图；按高度做上下/端面实体碰撞；未锚定时始终受重力下落，有地面则从上方挡住；自身受力图在几何中心。",
+  track: "滑轨：轨道长度（m）、倾角、摩擦系数、弹性（默认 0）、厚度、质量、轨迹颜色、显示受力示意图；按厚度做上下/端面实体碰撞；有效弹性=两物体弹性乘积，双方都 1 才完全弹性；未锚定时始终受重力下落，有地面则从上方挡住；端点与地面自动吸附并平滑衔接，自身受力图含重力、支持力与反作用力。",
+  circularTrack: "圆形滑轨：半径（m）、起止角、厚度、摩擦、弹性（默认 0）、质量、轨迹颜色、显示受力示意图；按厚度做内外圈碰撞；内外两侧均可运动，未锚定时始终受重力下落，有地面则从上方挡住，弧段与缩略图一致。",
   rope: "轻绳：长度、连接到目标球、显示受力示意图；不可伸长但可松弛。",
   rod: "轻杆：长度、连接到目标球、显示受力示意图；刚性，不可拉长也不可收缩。",
   laser: "激光光源：出射角、光质（波长 380~750nm）、最大折射次数（默认 5 次）、显示反射光（默认打开）、最大反射次数（默认 3 次）、折射光线型、反射光线型（实线/虚线/点线/点划线）。反射光默认细虚线，折射光默认实线。",
@@ -3187,7 +3188,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.3.2",
+  version: "1.3.3",
   buildPreset,
   defaultProps,
   records,

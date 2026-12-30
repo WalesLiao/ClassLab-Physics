@@ -1078,7 +1078,8 @@ export class Editor {
         const trace = st?.trace;
         if (!trace || trace.length < 2) continue;
         const el = this.scene.elements.find((e) => e.id === id);
-        let color = el?.props?.traceColor || "rgba(143,180,217,0.55)";
+        // 与小球一致的默认黄色（轨道轨迹颜色“默认（黄色）”预设不能显示成蓝灰）。
+        let color = el?.props?.traceColor || "rgba(255,209,102,0.55)";
         if (/^#[0-9a-fA-F]{6}$/.test(color)) {
           const n = parseInt(color.slice(1), 16);
           color = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},0.7)`;
@@ -1321,9 +1322,7 @@ export class Editor {
       const m = Number.isFinite(surf.props?.mass) ? surf.props.mass : 1;
       arrow(surf.x, surf.y, 0, m * g, FORCE_COLORS.G, "G");
       const st = this.runtime?.kin?._supportStates?.get(surf.id);
-      const bb = elementBounds(surf);
-      const groundY = this.result?.groundY ?? this.scene.canvas?.height ?? 0;
-      if (st?.resting && Math.abs(bb.y + bb.h - groundY) < 1) {
+      if (st?.resting) {
         arrow(surf.x, surf.y, 0, -m * g, FORCE_COLORS.N, "N");
       }
     }
@@ -2554,6 +2553,37 @@ export class Editor {
       for (const a of mine) for (const b of theirs) {
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         if (d <= limit && (!best || d < best.d)) best = { d, dx: b.x - a.x, dy: b.y - a.y, x: b.x, y: b.y };
+      }
+    }
+    // 地面也是可衔接的支撑面：拖动轨道/传送带靠近地面时，让接触面（上表面）自动贴到地面顶面。
+    if (["track", "incline", "smoothTrack", "conveyor", "circularTrack"].includes(el.type)) {
+      const sc = userScaleOf(el);
+      let nyTop = 0, halfT = 0;
+      if (el.type === "track" || el.type === "incline") {
+        const a = (normAngleDeg(el.props?.angle ?? 30) * Math.PI) / 180;
+        nyTop = -Math.cos(a);
+        halfT = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 10) * sc / 2;
+      } else if (el.type === "smoothTrack") {
+        const a = ((el.rot || 0) * Math.PI) / 180;
+        nyTop = -Math.cos(a);
+        halfT = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) * sc / 2;
+      } else if (el.type === "circularTrack") {
+        halfT = (Number.isFinite(el.props?.thickness) ? el.props.thickness : 8) * sc / 2;
+      }
+      for (const g of this.scene.elements) {
+        if (!g || g.type !== "ground") continue;
+        const glen = Number.isFinite(g.props?.length) ? g.props.length * userScaleOf(g) : 3840;
+        for (const a of mine) {
+          if (Math.abs(a.x - g.x) > glen / 2) continue;
+          const surfaceY = el.type === "conveyor"
+            ? a.y
+            : el.type === "circularTrack"
+              ? a.y + Math.sin(Math.atan2(a.y - ny, a.x - nx)) * halfT
+              : a.y + nyTop * halfT;
+          const dy = g.y - surfaceY;
+          const d = Math.abs(dy);
+          if (d <= limit && (!best || d < best.d)) best = { d, dx: 0, dy, x: a.x, y: g.y };
+        }
       }
     }
     if (!best) return { x: nx, y: ny, snapped: false, target: null };

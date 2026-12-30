@@ -223,7 +223,7 @@ const DEFAULT_PROPS = Object.freeze({
   protractor: { radius: 120 },
   // 传送带：速度正负表示方向，单位 px/s
   // 传送带动摩擦因数：物理上不允许为 0（最小 0.01），默认 0.2。
-  conveyor: { length: 320, speed: 120, height: 14, angle: 0, friction: 0.2, mass: 1, collidable: true, showForces: false, traceColor: "" },
+  conveyor: { length: 320, speed: 120, height: 14, angle: 0, friction: 0.2, elasticity: 0, mass: 1, collidable: true, showForces: false, traceColor: "" },
   // 平滑轨：水平轨道（可旋转），length 单位 px，friction 摩擦系数
   smoothTrack: { length: 300, friction: 0, thickness: 8, elasticity: 0, mass: 1, collidable: true, showForces: false, traceColor: "" },
   // 斜面：angle 倾角（度），length 斜边长度（px），friction 摩擦系数

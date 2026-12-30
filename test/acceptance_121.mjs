@@ -27,11 +27,13 @@ try {
   const physics = await c.eval(`(async () => {
     const ed = window.__classlab.editor;
     const wait = (ms) => new Promise(r => setTimeout(r, ms));
-    const mk = (type, id, x, y, props) => ({
-      id, type, x, y, rot: 0, label: id,
-      props: { ...window.__classlab.defaultProps(type), ...props },
-      terminals: [], style: {},
-    });
+    const mk = (type, id, x, y, props) => {
+      const el = { id, type, x, y, rot: 0, label: id, props: { ...window.__classlab.defaultProps(type), ...props }, terminals: [], style: {} };
+      if (["track", "incline", "smoothTrack", "circularTrack", "conveyor"].includes(type) && props?.anchored !== false) {
+        el.props.anchored = true; el.locked = true;
+      }
+      return el;
+    };
     const arrows = () => {
       const out = [];
       let start = null, lastStroke = null;

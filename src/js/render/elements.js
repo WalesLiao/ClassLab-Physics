@@ -1313,15 +1313,6 @@ function drawSmoothTrack(ctx, el) {
   ctx.lineWidth = th;
   ctx.lineCap = "round";
   ctx.stroke();
-  // 轨道下的支撑斜线（表示固定）
-  ctx.beginPath();
-  for (let x = -half + 20; x < half; x += 30) {
-    ctx.moveTo(x, th / 2);
-    ctx.lineTo(x - 8, th / 2 + 10);
-  }
-  ctx.strokeStyle = "#4a6a8a";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
   ctx.lineCap = "butt";
   if (!el._previewNoNodes) {
     drawRailNode(ctx, -half, 0);
