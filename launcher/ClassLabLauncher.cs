@@ -12,9 +12,9 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyDescription("ClassLab\u00B7Physics 物理实验室（原生 WebView2 窗口）")]
 [assembly: AssemblyProduct("ClassLab\u00B7Physics")]
 [assembly: AssemblyCompany("WalesLiao")]
-[assembly: AssemblyVersion("1.3.4.0")]
-[assembly: AssemblyFileVersion("1.3.4.0")]
-[assembly: AssemblyInformationalVersion("1.3.4")]
+[assembly: AssemblyVersion("1.3.5.0")]
+[assembly: AssemblyFileVersion("1.3.5.0")]
+[assembly: AssemblyInformationalVersion("1.3.5")]
 
 namespace ClassLabPhysicsLauncher
 {

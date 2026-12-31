@@ -749,6 +749,7 @@ function fieldsFor(el) {
     if (el.type === "track") {
       f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
     }
+    f.push({ key: "thickness", label: "轨道厚度", unit: "px", min: 2, max: 60, step: 1 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
     f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
@@ -758,6 +759,7 @@ function fieldsFor(el) {
     // 兼容旧文件
     f.push({ key: "length", label: "斜边长度", unit: "px", min: 100, max: 2400, step: 10 });
     f.push({ key: "angle", label: "倾角", unit: "°", min: 0, max: 360, step: 1 });
+    f.push({ key: "thickness", label: "轨道厚度", unit: "px", min: 2, max: 60, step: 1 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
     f.push({ key: "elasticity", label: "弹性", unit: "", min: 0, max: 1, step: 0.05 });
     f.push({ key: "mass", label: "质量", unit: "kg", min: 0.01, max: 100, step: 0.1 });
@@ -780,6 +782,7 @@ function fieldsFor(el) {
     f.push({ key: "traceColor", label: "轨迹颜色", unit: "", colors: TRACE_COLOR_PRESETS });
   } else if (el.type === "circularTrack") {
     f.push({ key: "radius", label: "半径", unit: "px", min: 20, max: 600, step: 5 });
+    f.push({ key: "thickness", label: "轨道厚度", unit: "px", min: 2, max: 60, step: 1 });
     f.push({ key: "arcStart", label: "起始角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "arcEnd", label: "结束角", unit: "°", min: -360, max: 360, step: 5 });
     f.push({ key: "friction", label: "摩擦系数", unit: "", min: 0, max: 2, step: 0.05 });
@@ -847,8 +850,10 @@ function fieldsFor(el) {
       });
     }
   }
-  // 通用：缩放（老师 2026-12-16：缩放元件大小可调）
-  f.push({ key: "scale", label: "缩放", unit: "×", min: 0.3, max: 3, step: 0.1 });
+  // 1.3.5：球/轨/圆轨/传送带/绳/杆改用各自精确尺寸（半径、长度、高度、厚度），不再用通用倍率。
+  if (!["ball", "track", "incline", "smoothTrack", "circularTrack", "conveyor", "rope", "rod"].includes(el.type)) {
+    f.push({ key: "scale", label: "缩放", unit: "×", min: 0.3, max: 3, step: 0.1 });
+  }
   for (const spec of f) {
     if (spec.unit === "px") { spec.unit = "m"; spec.dimension = "length"; }
     else if (spec.unit === "px/s") { spec.unit = "m/s"; spec.dimension = "speed"; }
@@ -1866,7 +1871,7 @@ const SHORTCUT_HELP = [
 
 const APP_BRAND = "ClassLab·Physics";
 const APP_LABEL = "ClassLab·Physics 物理实验室";
-const APP_VERSION = "1.3.4";
+const APP_VERSION = "1.3.5";
 const REPO_URL = "https://github.com/WalesLiao/ClassLab-Physics";
 const UPDATE_FEED_URL = "https://raw.githubusercontent.com/WalesLiao/ClassLab-Physics/main/version.json";
 const RELEASES_URL = REPO_URL + "/releases";
@@ -2167,7 +2172,7 @@ function renderAboutPage() {
     const t = aboutNode("div", "about-page-title");
     if (withLogo) {
       const img = document.createElement("img");
-  img.src = "assets/logo.ico?v=1.3.4-hd2";
+  img.src = "assets/logo.ico?v=1.3.5-hd2";
       img.alt = "";
       t.appendChild(img);
     }
@@ -2961,7 +2966,7 @@ $("#btn-play").addEventListener("click", () => {
   refreshPlayButton();
 });
 
-$("#btn-reset").addEventListener("click", () => editor.resetSimulation());
+  $("#btn-reset").addEventListener("click", () => editor.resetSimulation(true));
 
 // 演示倍速（老师 2026-12-17）
 $("#speed-select").addEventListener("change", (ev) => {
@@ -3188,7 +3193,7 @@ window.addEventListener("keydown", (e) => {
 // 暴露给自动化测试用（验收脚本会读它）
 window.__classlab = {
   editor,
-  version: "1.3.4",
+  version: "1.3.5",
   buildPreset,
   defaultProps,
   records,

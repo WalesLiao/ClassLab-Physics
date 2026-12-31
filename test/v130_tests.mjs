@@ -3,8 +3,9 @@
  * 运行：node test/v130_tests.mjs
  */
 import { buildWorld, advance } from "../src/js/core/kinematics.js";
-import { newScene, defaultProps } from "../src/js/core/scene.js";
+import { newScene, defaultProps, validateScene } from "../src/js/core/scene.js";
 import { elementBounds } from "../src/js/render/elements.js";
+import { mechanicalCollisionBox } from "../src/js/core/geometry.js";
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -35,10 +36,10 @@ function runtime(scene) {
   return { w, rt };
 }
 
-console.log("\n── 缩放默认值与物理几何 ───────────────────────────");
-test("所有内置类型默认 scale=1，坐标不是 undefined", () => {
-  for (const type of ["ball", "track", "conveyor", "circularTrack", "laser", "resistor", "graph"]) {
-    assert(defaultProps(type).scale === 1, `${type} scale 默认应为 1`);
+console.log("\n── 精确尺寸默认值与碰撞箱 ───────────────────────────");
+test("球/轨/圆轨/传送带/绳/杆的精确尺寸字段有默认值", () => {
+  for (const [type, key] of [["ball", "radius"], ["track", "thickness"], ["circularTrack", "radius"], ["conveyor", "height"], ["rope", "length"], ["rod", "length"]]) {
+    assert(Number.isFinite(defaultProps(type)[key]), `${type}.${key} 应有默认数值`);
   }
 });
 
@@ -49,27 +50,70 @@ test("抛射角 180° + 初速度 2m/s 产生向左初速度（速度可反向�
   near(b.state.vy, 0, 1e-9, "180° 初速度 vy");
 });
 
-test("轨道长度、球半径和命中框同步乘 props.scale", () => {
+test("碰撞箱与物理几何由半径/长度/厚度精确计算，忽略旧 scale", () => {
   const s = makeScene([
-    elem("track", "T1", 400, 300, { length: 320, angle: 0, scale: 2 }),
-    elem("ball", "b1", 400, 280, { radius: 10, scale: 2 }),
+    elem("track", "T1", 400, 300, { length: 640, thickness: 20, angle: 0, scale: 2 }),
+    elem("ball", "b1", 400, 280, { radius: 20, scale: 2 }),
   ], { g: 0 });
   const w = buildWorld(s);
-  near(w.inclines[0].len, 640, 1e-9, "缩放 2× 的轨道物理长度");
-  near(w.bodies[0].radius, 20, 1e-9, "缩放 2× 的球物理半径");
+  near(w.inclines[0].len, 640, 1e-9, "轨道物理长度=length");
+  near(w.inclines[0].thickness, 20, 1e-9, "轨道物理厚度=thickness");
+  near(w.bodies[0].radius, 20, 1e-9, "球物理半径=radius");
   const b = elementBounds(s.elements[1]);
-  near(b.w, 2 * (20 + 6), 1e-9, "缩放 2× 的球命中框");
+  near(b.w, 2 * 20 + 8, 1e-9, "球命中框=碰撞箱直径40+选择余量8");
+  const tb = mechanicalCollisionBox(s.elements[0]);
+  near(tb.w, 640, 1e-9, "轨道碰撞箱宽=length");
+  near(tb.h, 20, 1e-9, "轨道碰撞箱高=thickness");
 });
 
-test("传送带长度/高度与圆形滑轨半径也随 scale 变化", () => {
+test("传送带/圆轨碰撞箱由 length/height/radius/thickness 精确计算，忽略旧 scale", () => {
   const s = makeScene([
     elem("conveyor", "CV1", 400, 300, { length: 300, height: 20, scale: 2 }),
-    elem("circularTrack", "C1", 800, 300, { radius: 100, scale: 0.5 }),
+    elem("circularTrack", "C1", 800, 300, { radius: 100, thickness: 8, scale: 0.5 }),
   ]);
   const w = buildWorld(s);
-  near(w.conveyors[0].len, 600, 1e-9);
-  near(w.conveyors[0].height, 40, 1e-9);
-  near(w.circularTracks[0].radius, 50, 1e-9);
+  near(w.conveyors[0].len, 300, 1e-9);
+  near(w.conveyors[0].height, 20, 1e-9);
+  near(w.circularTracks[0].radius, 100, 1e-9);
+  near(mechanicalCollisionBox(s.elements[0]).w, 300, 1e-9);
+  near(mechanicalCollisionBox(s.elements[0]).h, 20, 1e-9);
+  near(mechanicalCollisionBox(s.elements[1]).w, 208, 1e-9);
+  near(mechanicalCollisionBox(s.elements[1]).h, 208, 1e-9);
+});
+
+test("绳/杆碰撞箱沿长度/实时目标端点计算，并考虑线宽与接线环", () => {
+  const rope = elem("rope", "R1", 100, 100, { length: 1.2 });
+  const rb = mechanicalCollisionBox(rope, { ppm: 60, anchorTarget: { x: 100, y: 172 } });
+  near(rb.w, 14, 1e-6, "绳碰撞箱宽=线宽2+接线环直径10+2");
+  near(rb.h, 86, 1e-6, "绳碰撞箱高=72+14");
+  const rod = elem("rod", "D1", 100, 100, { length: 1.2 });
+  const db = mechanicalCollisionBox(rod, { ppm: 60, anchorTarget: { x: 100, y: 172 } });
+  near(db.w, 17, 1e-6, "杆碰撞箱宽=线宽5+接线环直径10+2");
+  near(db.h, 89, 1e-6, "杆碰撞箱高=72+17");
+  const eb = elementBounds(rope, { ppm: 60, anchorTarget: { x: 100, y: 172 } });
+  near(eb.h, rb.h + 8, 1e-6, "命中框=碰撞箱+8选择余量");
+});
+
+test("旧 .clab 的 scale 载入时折算进精确尺寸，场景物理几何不变", () => {
+  const raw = makeScene([
+    elem("track", "T1", 400, 300, { length: 320, thickness: 10, angle: 0, scale: 2 }),
+    elem("ball", "b1", 400, 280, { radius: 10, scale: 2 }),
+    elem("circularTrack", "C1", 800, 300, { radius: 100, thickness: 8, scale: 0.5 }),
+    elem("conveyor", "CV1", 500, 300, { length: 300, height: 20, scale: 2 }),
+    elem("rope", "R1", 100, 100, { length: 1.2, scale: 2 }),
+    elem("rod", "D1", 100, 200, { length: 1.2, scale: 0.5 }),
+  ]);
+  const { scene: s } = validateScene(raw);
+  const by = (id) => s.elements.find((e) => e.id === id).props;
+  near(by("T1").length, 640, 1e-9); near(by("T1").thickness, 20, 1e-9);
+  near(by("b1").radius, 20, 1e-9);
+  near(by("C1").radius, 50, 1e-9); near(by("C1").thickness, 4, 1e-9);
+  near(by("CV1").length, 600, 1e-9); near(by("CV1").height, 40, 1e-9);
+  near(by("R1").length, 2.4, 1e-9); near(by("D1").length, 0.6, 1e-9);
+  for (const e of s.elements) near(e.props.scale, 1, 1e-9, "迁移后scale固定1");
+  const w = buildWorld(s);
+  near(w.inclines[0].len, 640, 1e-9);
+  near(w.bodies[0].radius, 20, 1e-9);
 });
 
 console.log("\n── 精确弹性（不再提前 2r 吸附） ────────────────────");
@@ -331,6 +375,51 @@ test("未锚定轨道/圆形滑轨被小球碰撞后会获得速度（有限质�
   const cs = r.rt._supportStates.get("C1");
   assert(Math.hypot(cs.vx, cs.vy) > 10, `未锚定圆形滑轨应被撞后获得速度，实际 vx=${cs.vx} vy=${cs.vy}`);
   assert(r.rt.get("b1").state.vx < 119, "碰撞后小球应减速（动量传给圆环）");
+});
+
+test("未锚定圆形滑轨持续接触也守恒动量：球在圆环内壁转弯时圆轨反向运动", () => {
+  const s = makeScene([
+    elem("circularTrack", "C1", 400, 300, { radius: 120, thickness: 8, elasticity: 0, mass: 1, friction: 0, anchored: false }),
+    elem("ball", "b1", 400, 406, { radius: 10, restitution: 0, mass: 1, v0: 2, angle: 0 }),
+  ], { g: 0 });
+  const { rt } = runtime(s);
+  for (let i = 0; i < 120; i++) advance(s, rt, 1 / 60, { substeps: 4 });
+  const b = rt.get("b1").state, ss = rt._supportStates.get("C1"), c = s.elements[0];
+  near(b.vx + ss.vx, 120, 0.05, "球+圆轨总水平动量应保持120px/s");
+  near(b.vy + ss.vy, 0, 0.05, "球+圆轨总竖直动量应保持0");
+  assert(c.x > 402 && Math.hypot(ss.vx, ss.vy) > 20, `持续接触时圆轨应获得反冲运动，实际 x=${c.x} v=(${ss.vx},${ss.vy})`);
+});
+
+test("地面有横向范围：球/轨道滑出地面长度后失去支撑并下落", () => {
+  // 地面只覆盖 x=300..500；球从 x480 向右滑出后应下坠。
+  let s = makeScene([
+    elem("ground", "G1", 400, 600, { length: 200, friction: 0, elasticity: 0 }),
+    elem("ball", "b1", 480, 590, { radius: 10, restitution: 0, v0: 3, angle: 0 }),
+  ], { g: 9.8 });
+  const r = runtime(s);
+  for (let i = 0; i < 160; i++) advance(s, r.rt, 1 / 240, { substeps: 1 });
+  assert(r.rt.get("b1").state.x > 500 && r.rt.get("b1").state.y > 650, `球滑出地面右端后应下落，实际 x=${r.rt.get("b1").state.x}, y=${r.rt.get("b1").state.y}`);
+
+  s = makeScene([
+    elem("ground", "G1", 400, 600, { length: 200, friction: 0, elasticity: 0 }),
+    elem("track", "T1", 550, 595, { length: 200, angle: 0, thickness: 10, anchored: false }),
+  ], { g: 9.8 });
+  const r2 = runtime(s);
+  for (let i = 0; i < 60; i++) advance(s, r2.rt, 1 / 240, { substeps: 1 });
+  assert(s.elements[1].y > 610, `已在地面横向范围外的轨道不应被托住，实际 y=${s.elements[1].y}`);
+});
+
+test("弹性1浅悬浮球也受动摩擦：0.6摩擦下2m/s球在轨面贴合并减速到0", () => {
+  const s = makeScene([
+    elem("ground", "G1", 640, 600, { length: 2000, friction: 0, elasticity: 0 }),
+    elem("track", "T1", 200, 595, { length: 320, angle: 0, thickness: 10, friction: 0.6, elasticity: 1, mass: 10, anchored: true }),
+    elem("ball", "b1", 60, 579.1, { radius: 10, restitution: 1, v0: 2, angle: 0, mass: 1 }),
+  ], { g: 9.8 });
+  const { rt } = runtime(s);
+  for (let i = 0; i < 120; i++) advance(s, rt, 1 / 240, { substeps: 1 });
+  near(rt.get("b1").state.vx, 0, 0.5, "μg 摩擦应让2m/s球在0.5s内停住");
+  near(rt.get("b1").state.y, 580, 0.1, "微弹跳应贴合轨面而不是持续悬浮");
+  assert(rt.get("b1").state.x > 80 && rt.get("b1").state.x < 140, `球应滑行一段距离，实际 x=${rt.get("b1").state.x}`);
 });
 
 test("地面↔水平滑轨结点平滑：进入/离开轨道保持速度，不撞端面不丢能量", () => {

@@ -11,7 +11,7 @@
  */
 
 import { wavelengthColor, glassPolygon } from "../core/optics.js";
-import { normalizeArcRange } from "../core/geometry.js";
+import { normalizeArcRange, mechanicalCollisionBox, userScaleOf } from "../core/geometry.js";
 
 // 端子到中心的水平距离（与 editor/presets 里的 defaultTerminals 一致）。
 // 端子要贴符号边缘：符号半宽 18（圆件半径 13~16），端子 22 左右。
@@ -92,7 +92,7 @@ function withTransform(ctx, el, fn) {
     "opticalBench", "shieldTube",
   ]);
   // 元件缩放（老师 2026-12-16：缩放元件大小可调）
-  const userScale = Number.isFinite(el.props?.scale) ? el.props.scale : 1;
+  const userScale = userScaleOf(el);
   const scale = (DEVICE_TYPES.has(el.type) ? 1 : SIZE) * userScale;
 
   ctx.save();
@@ -2764,9 +2764,13 @@ function inclineBoxLocal(el) {
 }
 
 /** 元件包围盒（世界坐标，用于命中测试）。必须与绘制时的 SIZE 放大一致。 */
-export function elementBounds(el) {
+export function elementBounds(el, opts = {}) {
   // 缩放（老师 2026-12-16：缩放元件大小可调）
   const k = Number.isFinite(el.props?.scale) ? el.props.scale : 1;
+  if (["ball", "track", "incline", "smoothTrack", "circularTrack", "conveyor", "rope", "rod"].includes(el.type)) {
+    const cb = mechanicalCollisionBox(el, opts);
+    if (cb) return { x: cb.x - 4, y: cb.y - 4, w: cb.w + 8, h: cb.h + 8 };
+  }
   if (el.type === "text") {
     return { x: el.x - 10, y: el.y - 10, w: 200 * SIZE * k, h: 40 * SIZE * k };
   }

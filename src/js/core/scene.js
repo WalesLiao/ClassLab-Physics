@@ -492,7 +492,29 @@ function mergeProps(type, raw, warnings, id) {
   }
   // 传送带动摩擦因数不可为 0（旧文件可能没有/为 0）。
   if (type === "conveyor") base.friction = Math.max(0.01, Number.isFinite(base.friction) ? base.friction : 0.2);
+  foldLegacyMechanicalScale(type, base);
   return base;
+}
+
+/**
+ * 1.3.5：球/轨/圆轨/传送带/绳/杆改用精确尺寸（半径、长度、高度、厚度）。
+ * 旧 .clab 若带 scale≠1，把它折算进对应尺寸后把 scale 固定为 1，旧场景几何不变。
+ */
+function foldLegacyMechanicalScale(type, props) {
+  const s = Number(props.scale);
+  const keys = type === "ball" ? ["radius"]
+    : type === "circularTrack" ? ["radius", "thickness"]
+      : (type === "conveyor") ? ["length", "height"]
+        : (type === "rope" || type === "rod") ? ["length"]
+          : ["track", "incline", "smoothTrack"].includes(type) ? ["length", "thickness"]
+            : null;
+  if (!keys) return;
+  if (Number.isFinite(s) && s > 0 && Math.abs(s - 1) > 1e-9) {
+    for (const key of keys) {
+      if (Number.isFinite(props[key])) props[key] *= s;
+    }
+  }
+  props.scale = 1;
 }
 
 function num(v, fallback, lo, hi) {

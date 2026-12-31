@@ -254,6 +254,14 @@ export class Editor {
 
   /** 重建运行态（换场景、复位、撤销后都要做） */
   _resetSim() {
+    // 轨道/传送带/圆形滑轨的物理会直接推进 scene 里的 x/y；记录一次基线，
+    // 供用户按“复位”时收回原位（否则滑出画布后永远找不回来）。
+    this._supportHome = new Map();
+    for (const el of this.scene?.elements || []) {
+      if (["track", "incline", "smoothTrack", "conveyor", "circularTrack"].includes(el.type)) {
+        this._supportHome.set(el.id, { x: el.x, y: el.y });
+      }
+    }
     this.runtime = createRuntime(this.scene);
     this.domain = this.runtime.domain;
     this.states = this.runtime.circuitStates;
@@ -413,10 +421,32 @@ export class Editor {
   }
 
   /** 复位仿真（不改场景，只把运动体放回起点） */
-  resetSimulation() {
+  resetSimulation(restorePose = false) {
+    if (restorePose && this._supportHome instanceof Map) {
+      for (const el of this.scene?.elements || []) {
+        const home = this._supportHome.get(el.id);
+        if (home) { el.x = home.x; el.y = home.y; }
+      }
+    }
     this._resetSim();
     this._flash(this.domain === "kinematics" ? "已复位" : "已重新求解");
     this._emitChange();
+  }
+
+  /** 拖动位置的实时唤醒：拖动地面清全部落地缓存；拖动滑轨/圆轨清自身支撑缓存。 */
+  _wakeKinematicsAfterDrag(el) {
+    if (!(this.runtime?.kin?._supportStates instanceof Map)) return;
+    if (el.type === "ground") {
+      // 移动地面后立即重判支撑：所有轨道/球的落地缓存都必须失效，不能等复位。
+      this.runtime.kin._supportStates.clear();
+      for (const rt of this.runtime.kin.values()) {
+        if (!rt || typeof rt !== "object") continue;
+        rt.landed = false;
+        if (rt._trackContacts instanceof Set) rt._trackContacts.clear();
+      }
+    } else {
+      this.runtime.kin._supportStates.delete(el.id);
+    }
   }
 
   togglePause() {
@@ -635,6 +665,9 @@ export class Editor {
           }
         }
       }
+      // 碰撞箱/命中框要用到绳/杆的实时端点与 ppm（elementBounds 无场景上下文）。
+      el._anchorTarget = anchorTarget;
+      el._ppm = this.scene.meta?.pixelsPerMeter || 60;
 
       // 滑轮细绳：小车（linkA）→ 滑轮 → 砝码（linkB）之间画绳（老师 2026-12-18 晚）
       let pulleyLinks;
@@ -2809,7 +2842,11 @@ export class Editor {
           nx = snapped.x; ny = snapped.y;
           el.x = nx;
           el.y = ny;
-          if (this.runtime?.kin?._supportStates instanceof Map) this.runtime.kin._supportStates.delete(el.id);
+          if (this._supportHome instanceof Map && ["track", "incline", "smoothTrack", "conveyor", "circularTrack"].includes(el.type)) {
+            // 编辑拖动后的位置就是新的“初始位姿”。
+            this._supportHome.set(el.id, { x: nx, y: ny });
+          }
+          this._wakeKinematicsAfterDrag(el);
           // 拖绳/杆的锚点：连着的小球随锚点平移相同偏移，保持原长
           const de = this.dragElement;
           if ((el.type === "rope" || el.type === "rod") && de.linked) {

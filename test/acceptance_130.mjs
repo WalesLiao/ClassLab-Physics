@@ -37,6 +37,7 @@ try {
     await selectById(ball.id);
     const sf = fieldByLabel("缩放");
     const scaleVal = sf?.querySelector('input[type="number"]')?.value ?? null;
+    const ballRadiusField = !!fieldByLabel("半径");
     const angleRange = fieldByLabel("抛射角")?.querySelector('input[type="range"]');
     const angleMin = angleRange?.min ?? null, angleMax = angleRange?.max ?? null;
     const hasCollidableField = [...document.querySelectorAll("#inspect-body .field label")]
@@ -65,6 +66,8 @@ try {
     const lenField = fieldByLabel("轨道长度");
     const lenUnit = lenField?.querySelector(".unit")?.textContent || "";
     const lenBefore = Number(lenField?.querySelector('input[type="number"]')?.value);
+    const trackScaleVisible = !!fieldByLabel("缩放");
+    const trackThicknessVisible = !!fieldByLabel("轨道厚度");
     const lenRaw = ed.scene.elements.find(e => e.id === track.id).props.length;
     const lenInput = fieldByLabel("轨道长度")?.querySelector('input[type="number"]');
     lenInput.value = "4"; lenInput.dispatchEvent(new Event("change", { bubbles: true })); await wait(40);
@@ -74,14 +77,17 @@ try {
     const cv = ed.scene.elements.find(e => e.type === "conveyor");
     await selectById(cv.id);
     const cvSpeed = fieldByLabel("运行速度");
+    const conveyorScaleVisible = !!fieldByLabel("缩放");
     const speedUnit = cvSpeed?.querySelector(".unit")?.textContent || "";
     const speedBefore = Number(cvSpeed?.querySelector('input[type="number"]')?.value);
     const speedInput = fieldByLabel("运行速度")?.querySelector('input[type="number"]');
     speedInput.value = "3"; speedInput.dispatchEvent(new Event("change", { bubbles: true })); await wait(40);
     const speedRaw = ed.scene.elements.find(e => e.id === cv.id).props.speed;
-    return { scaleVal, angleMin, angleMax, hasCollidableField, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
+    return { scaleVal, ballRadiusField, trackScaleVisible, trackThicknessVisible, conveyorScaleVisible, angleMin, angleMax, hasCollidableField, traceTitles, hexOnOwnRow, hexCount: hexes.length, ballColor, traceColor, ppm, lenUnit, lenBefore, lenRaw, lenAfter, speedUnit, speedBefore, speedRaw };
   })()`);
-  ok("缩放数字框默认显示 1（不再是空白）", ui.scaleVal === "1", ui.scaleVal);
+  ok("小球不再显示通用“缩放”，改用“半径”精确尺寸", ui.scaleVal === null && ui.ballRadiusField === true, JSON.stringify(ui));
+  ok("轨道不再显示“缩放”，改用长度+轨道厚度", ui.trackScaleVisible === false && ui.trackThicknessVisible === true, JSON.stringify(ui));
+  ok("传送带不再显示“缩放”，使用长度+高度", ui.conveyorScaleVisible === false, JSON.stringify(ui));
   ok("抛射角滑块范围是 0–360°（可设置 180° 反向发射）", ui.angleMin === "0" && ui.angleMax === "360", `${ui.angleMin}–${ui.angleMax}`);
   ok("属性面板已删除「参与碰撞」按钮（全部始终参与碰撞）", ui.hasCollidableField === false);
   ok("小球颜色可通过 #RRGGBB 修改", ui.ballColor === "#00ff00", ui.ballColor);
@@ -180,7 +186,7 @@ try {
     custom.wires = [];
     custom.elements = [
       mk("ground", "G1", 640, 600, { length: 2000 }),
-      mk("track", "T1", 400, 100, { length: 280, angle: 0, scale: 1.5, showForces: true }),
+      mk("track", "T1", 400, 100, { length: 420, angle: 0, thickness: 15, showForces: true }),
     ];
     ed.loadScene(custom); ed.paused = true; await wait(30);
     const tr = ed.scene.elements.find(e => e.id === "T1");
@@ -188,7 +194,7 @@ try {
     const initialBottom = eb.elementBounds(tr).y + eb.elementBounds(tr).h;
     ed.paused = false; await wait(1700);
     const tr2 = ed.scene.elements.find(e => e.id === "T1");
-    const solidBottom = tr2.y + (10 * 1.5) / 2; // angle=0，厚度 10·scale=1.5 的实体底边
+    const solidBottom = tr2.y + 15 / 2; // angle=0，厚度15的实体底边
     const traceLen = ed.runtime?.kin?._supportStates?.get("T1")?.trace?.length || 0;
     let traceStrokes = 0;
     const traceStyles = [];
@@ -222,7 +228,37 @@ try {
       && !groundUi.labels.includes("质量") && !groundUi.labels.includes("重力"),
     JSON.stringify(groundUi.labels));
 
-  console.log("── 元件 scale 控制轨迹/光路线宽 ───────────────────");
+  console.log("── 移动地面实时唤醒 / 复位收回 ───────────────────");
+  const liveUi = await c.eval(`(async () => {
+    const ed = window.__classlab.editor, wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const mk = (type, id, x, y, props) => ({ id, type, x, y, rot: 0, label: id, props: { ...window.__classlab.defaultProps(type), ...props }, terminals: [], style: {} });
+    const base = window.__classlab.buildPreset("projectile"); base.wires = [];
+    base.elements = [
+      mk("ground", "GLIVE", 640, 600, { length: 2000 }),
+      mk("track", "TLIVE", 400, 595, { length: 200, angle: 0, thickness: 10, anchored: false, elasticity: 0 }),
+    ];
+    ed.loadScene(base); ed.paused = true; await wait(30);
+    const tr = ed.scene.elements.find(e => e.id === "TLIVE"), ground = ed.scene.elements.find(e => e.id === "GLIVE");
+    ed.paused = false; await wait(350);
+    const rest = ed.runtime?.kin?._supportStates?.get("TLIVE")?.resting === true;
+    const settledY = tr.y;
+    ed.paused = true;
+    ground.y = 720;
+    ed._wakeKinematicsAfterDrag(ground);
+    ed.paused = false; await wait(750);
+    const fellY = tr.y;
+    ed.paused = true;
+    // 模拟轨道滑出画布很远后消失，再按“复位”应收回原位。
+    tr.x = 4600; tr.y = 999; ed._emitChange();
+    document.getElementById("btn-reset").click();
+    await wait(60);
+    return { rest, settledY, fellY, restoredX: tr.x, restoredY: tr.y };
+  })()`);
+  ok("滑轨落在地面后进入静止状态（底边对齐）", liveUi.rest === true && Math.abs(liveUi.settledY - 595) < 0.1, JSON.stringify(liveUi));
+  ok("运行中把地面下移，滑轨实时下坠而不必先复位", liveUi.fellY > 650, JSON.stringify(liveUi));
+  ok("滑轨被移到画布外后按复位可收回原位", Math.abs(liveUi.restoredX - 400) < 1e-6 && Math.abs(liveUi.restoredY - 595) < 1e-6, JSON.stringify(liveUi));
+
+  console.log("── 力学尺寸/光路线宽与旧scale兼容 ───────────────────");
   const widths = await c.eval(`(async () => {
     const ed = window.__classlab.editor;
     const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -254,8 +290,8 @@ try {
     const rw2 = cap(ctx => ed._drawOptics(ctx))[0];
     return { tw1, tw2, rw1, rw2 };
   })()`);
-  ok("轨迹线宽随小球 scale 从 1× 到 2× 加倍",
-    Number.isFinite(widths.tw1) && Math.abs(widths.tw2 / widths.tw1 - 2) < 0.02, JSON.stringify(widths));
+  ok("力学小球忽略旧scale字段：轨迹线宽不再被通用缩放改变",
+    Number.isFinite(widths.tw1) && Math.abs(widths.tw2 - widths.tw1) < 0.02, JSON.stringify(widths));
   ok("主光路线宽随激光 scale 从 1× 到 2× 加倍",
     Number.isFinite(widths.rw1) && Math.abs(widths.rw2 / widths.rw1 - 2) < 0.02, JSON.stringify(widths));
 } finally {

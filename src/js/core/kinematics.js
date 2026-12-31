@@ -193,6 +193,10 @@ export function buildWorld(scene) {
   const groundEl = scene.elements.find((e) => e.type === "ground");
   if (groundEl) groundY = groundEl.y;
   const hasGround = !!groundEl;
+  // 地面不是无限长直线：超出 x 范围（长度×scale，默认覆盖画布）后不再提供支持。
+  const groundLenPx = groundEl ? (Number.isFinite(groundEl.props?.length) ? groundEl.props.length : 3840) * userScaleOf(groundEl) : 0;
+  const groundMinX = groundEl ? groundEl.x - groundLenPx / 2 : Infinity;
+  const groundMaxX = groundEl ? groundEl.x + groundLenPx / 2 : -Infinity;
   const groundFriction = Math.max(0, Number.isFinite(groundEl?.props?.friction) ? groundEl.props.friction : 0);
   const groundElasticity = Math.max(0, Math.min(1, Number.isFinite(groundEl?.props?.elasticity) ? groundEl.props.elasticity : 1));
 
@@ -386,7 +390,7 @@ export function buildWorld(scene) {
   if (!bodies.length) warnings.push("场景里没有运动体（ball）");
 
   return {
-    bodies, groundY, hasGround, groundFriction, groundElasticity, phys, ppm, conveyors, smoothTracks, inclines, circularTracks, pulleys, constraints, warnings,
+    bodies, groundY, hasGround, groundMinX, groundMaxX, groundFriction, groundElasticity, phys, ppm, conveyors, smoothTracks, inclines, circularTracks, pulleys, constraints, warnings,
     rampSegments,
     // 1.3.2：所有小球始终参与碰撞（不再有 collidable 开关）。
     hasCollidable: bodies.length > 1,
@@ -445,7 +449,7 @@ function findRailJoint(world, state, contacts, radius) {
   // 结点识别要比端面碰撞半径(球半径)略宽，先平滑转接，别让端面抢先撞停。
   const near = Math.max(4, radius + 2);
   const link = Math.max(3, radius * 0.8);
-  if (world.hasGround && contacts.has(GROUND_CONTACT_ID)) {
+  if (world.hasGround && contacts.has(GROUND_CONTACT_ID) && state.x >= world.groundMinX && state.x <= world.groundMaxX) {
     // 地面→轨道：地面本身没有固定端点，球滚到轨道端点的接触中心时转入。
     for (const nxt of ends) {
       // 只比“撞上端面”的最近距离略早一点认领，避免提前追着球传送。
@@ -471,7 +475,7 @@ function findRailJoint(world, state, contacts, radius) {
       return nxt;
     }
   }
-  if (world.hasGround) {
+  if (world.hasGround && state.x >= world.groundMinX && state.x <= world.groundMaxX) {
     // 轨道→地面：球沿轨道滑到端点且该端点贴着地面顶面时，水平接入地面。
     const groundContactY = world.groundY - radius;
     for (const cur of ends) {
@@ -540,7 +544,7 @@ function resolveSupportBallImpacts(scene, world, runtime) {
       const vBall = br.state.vx * nsx + br.state.vy * nsy;
       const rel = vTrack - vBall;
       if (rel <= 1e-9) continue;
-      const ballOnGroundSide = world.hasGround && br.state.y <= world.groundY - b.radius + 0.05;
+      const ballOnGroundSide = world.hasGround && br.state.x >= world.groundMinX && br.state.x <= world.groundMaxX && br.state.y <= world.groundY - b.radius + 0.05;
       const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
       const m = Math.max(0.01, b.params.mass || 1);
       const e = Math.max(0, Math.min(1, (Number.isFinite(tr.el.props?.elasticity) ? tr.el.props.elasticity : 0) * b.restitution));
@@ -589,6 +593,9 @@ export function advance(scene, runtime, dt, opts = {}) {
   const gPxSupport = (Number.isFinite(scene.meta?.g) ? scene.meta.g : 9.8) * (Number.isFinite(scene.meta?.pixelsPerMeter) ? scene.meta.pixelsPerMeter : 60);
   const supportGround = scene.elements.find((e) => e.type === "ground");
   const supportGroundY = supportGround?.y;
+  const supportGroundLen = supportGround ? (Number.isFinite(supportGround.props?.length) ? supportGround.props.length : 3840) * userScaleOf(supportGround) : 0;
+  const supportMinX = supportGround ? supportGround.x - supportGroundLen / 2 : Infinity;
+  const supportMaxX = supportGround ? supportGround.x + supportGroundLen / 2 : -Infinity;
   const supportGroundElasticity = supportGround
     ? Math.max(0, Math.min(1, Number.isFinite(supportGround.props?.elasticity) ? supportGround.props.elasticity : 1))
     : 0;
@@ -603,12 +610,16 @@ export function advance(scene, runtime, dt, opts = {}) {
     if (!Number.isFinite(st.vx)) st.vx = 0;
     const beforeBottom = railBottomY(el);
     st.t = (Number.isFinite(st.t) ? st.t : 0) + dt;
+    el.x += st.vx * dt;
+    const overGroundSupport = !!supportGround && el.x >= supportMinX && el.x <= supportMaxX;
+    const touchingSupport = overGroundSupport && Math.abs(railBottomY(el) - supportGroundY) < 0.5;
+    // 滑出地面横向端点后失去支撑，实时唤醒下落。
+    if (st.resting && !touchingSupport) st.resting = false;
     if (!st.resting) {
       st.vy = (Number.isFinite(st.vy) ? st.vy : 0) + gPxSupport * dt;
       el.y += st.vy * dt;
     }
-    el.x += st.vx * dt;
-    if (supportGround && !st.resting && st.vy > 0) {
+    if (overGroundSupport && !st.resting && st.vy > 0) {
       const afterBottom = railBottomY(el);
       // 只有从地面上方跨入才挡；已经在地面下方的物体不能被他吸回去。
       if (beforeBottom <= supportGroundY + 0.05 && afterBottom >= supportGroundY) {
@@ -661,7 +672,7 @@ export function advance(scene, runtime, dt, opts = {}) {
       rt.landed = true;
       continue;
     }
-    if (rt.landed && world.hasGround && Math.abs(rt.state.vx) < 1e-9 && !(world.conveyors && world.conveyors.length)) continue;
+    if (rt.landed && world.hasGround && rt.state.x >= world.groundMinX && rt.state.x <= world.groundMaxX && Math.abs(rt.state.vx) < 1e-9 && !(world.conveyors && world.conveyors.length)) continue;
 
     // 像素制下的参数：长度用 px，时间用 s。
     // 线性阻力系数 k 与 px/s 速度直接相乘即为 px/s²；恒力阻力 F₀ 是牛顿，
@@ -794,7 +805,7 @@ export function advance(scene, runtime, dt, opts = {}) {
       // 落地判定（在皮带上时不算落地，由皮带接管水平运动）
       const floor = world.groundY - b.radius;
       // 地面只从上方挡住下落到它上方的物体；没地面或球本来就在地面下方时继续下落。
-      if (world.hasGround && !onRailContact && railTransition !== "toRail" && prevY <= floor + 1e-6 && rt.state.y >= floor) {
+      if (world.hasGround && rt.state.x >= world.groundMinX && rt.state.x <= world.groundMaxX && !onRailContact && railTransition !== "toRail" && prevY <= floor + 1e-6 && rt.state.y >= floor) {
         rt.state.y = floor;
         // 记录**首次落地点**（教材平抛落点法：OP/OM/ON）
         // 必须在速度被清零/反弹之前记，因为落点由"落地瞬间的水平速度"决定
@@ -862,6 +873,9 @@ export function advance(scene, runtime, dt, opts = {}) {
           const supp = runtime._supportStates?.get(inc.el.id); // 未锚定轨道才存在支撑状态
           const vRel = supp ? vn - (supp.vx * normalX + supp.vy * normalY) : vn;
           const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(inc.el.id);
+          // 微弹跳贴轨：e>0 但法向相对速度很小（例如球只比轨面高1px落下）时按非弹性贴合，
+          // 否则会永远微弹跳、摩擦几乎不生效。高能量碰撞（速度≥50px/s）仍完全弹性反弹。
+          const microRest = !guided && !smoothJoin && pairE > 1e-9 && Math.abs(vRel) < 50;
           // 已经弹离滑轨（法向速度朝外）就不要再把它推回表面；
           // 否则 2r 宽的接触带会在下一子步把刚反弹的球再次按在轨道上。
           if (!smoothJoin && vRel > 1e-9) continue;
@@ -877,11 +891,26 @@ export function advance(scene, runtime, dt, opts = {}) {
           } else if (vRel < 0) {
             // 弹回：e=1 法向速度完全反向（无能量损失），e=0 等同于贴轨。
             const kick = guided ? 1 : 1 + pairE;
-            if (supp && !guided) {
+            if (microRest && supp) {
+              const m = Math.max(0.01, b.params.mass || 1);
+              const M = Math.max(0.01, Number.isFinite(inc.el.props?.mass) ? inc.el.props.mass : 1);
+              const j = -vRel / (1 / m + 1 / M); // e=0 贴合，不反弹
+              rt.state.vx += j / m * normalX;
+              rt.state.vy += j / m * normalY;
+              supp.vx -= j / M * normalX;
+              supp.vy -= j / M * normalY;
+              supp.resting = false;
+              curContacts.add(inc.el.id);
+            } else if (microRest) {
+              rt.state.vx -= vn * normalX;
+              rt.state.vy -= vn * normalY;
+              curContacts.add(inc.el.id);
+            } else if (supp) {
               // 未锚定轨道有质量：球与轨道沿法向交换冲量（反作用力让轨道也获得速度）。
               const m = Math.max(0.01, b.params.mass || 1);
               const M = Math.max(0.01, Number.isFinite(inc.el.props?.mass) ? inc.el.props.mass : 1);
-              const j = -(1 + pairE) * vRel / (1 / m + 1 / M);
+              const eEff = guided ? 0 : pairE; // guided：持续约束不反弹，只消去法向相对速度
+              const j = -(1 + eEff) * vRel / (1 / m + 1 / M);
               rt.state.vx += j / m * normalX;
               rt.state.vy += j / m * normalY;
               supp.vx -= j / M * normalX;
@@ -894,8 +923,8 @@ export function advance(scene, runtime, dt, opts = {}) {
           }
           // 非弹性/静置接触后球仍贴着轨面：写入接触记忆，下一子步进入 guided，
           // 接缝处才会走 smoothJoin（否则每子步都当新碰撞，过接缝速度会减半）。
-          if (guided || pairE <= 1e-9) curContacts.add(inc.el.id);
-          if (!guided && !supp && vn < 0 && pairE >= 1 - 1e-9 && b.params.drag === 0) {
+          if (guided || pairE <= 1e-9 || microRest) curContacts.add(inc.el.id);
+          if (!guided && !supp && !microRest && vn < 0 && pairE >= 1 - 1e-9 && b.params.drag === 0) {
             correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
 
@@ -907,7 +936,7 @@ export function advance(scene, runtime, dt, opts = {}) {
             const gTan = gPx * Math.sin(inc.angle);
             rt.state.vx += gTan * tx * h;
             rt.state.vy += gTan * ty * h;
-          } else if (guided) {
+          } else {
             // ⚠️ RK4 已经施加了重力；法向速度清零后，切向的重力分量 g·sinθ 已经留在
             // 速度里。这里不能再加一次 gAlong（之前把重力算了两遍 → 沿斜面 a=g 而非
             // g·sinθ，滑轨加速偏快，老师 2026-12-19 发现的）。
@@ -917,8 +946,17 @@ export function advance(scene, runtime, dt, opts = {}) {
               const vt = rt.state.vx * tx + rt.state.vy * ty;
               const dec = Math.min(Math.abs(vt), fric * gPx * Math.cos(inc.angle) * h);
               const s = Math.sign(vt);
-              rt.state.vx -= s * dec * tx;
-              rt.state.vy -= s * dec * ty;
+              const dvx = -s * dec * tx, dvy = -s * dec * ty;
+              rt.state.vx += dvx;
+              rt.state.vy += dvy;
+              // 摩擦反作用：未锚定轨道获得相反冲量（地面支撑只挡竖直，不凭空吃掉动量）。
+              if (supp) {
+                const m = Math.max(0.01, b.params.mass || 1);
+                const M = Math.max(0.01, Number.isFinite(inc.el.props?.mass) ? inc.el.props.mass : 1);
+                supp.vx -= dvx * m / M;
+                supp.vy -= dvy * m / M;
+                supp.resting = false;
+              }
             }
           }
           rt.landed = false;
@@ -939,10 +977,11 @@ export function advance(scene, runtime, dt, opts = {}) {
           const pairE = Math.max(0, Math.min(1, b.restitution * inc.elasticity));
           if (vRel < 0) {
             const kick = guided ? 1 : 1 + pairE;
-            if (supp && !guided) {
+            if (supp) {
               const m = Math.max(0.01, b.params.mass || 1);
               const M = Math.max(0.01, Number.isFinite(inc.el.props?.mass) ? inc.el.props.mass : 1);
-              const j = -(1 + pairE) * vRel / (1 / m + 1 / M);
+              const eEff = guided ? 0 : pairE;
+              const j = -(1 + eEff) * vRel / (1 / m + 1 / M);
               rt.state.vx += j / m * normalX;
               rt.state.vy += j / m * normalY;
               supp.vx -= j / M * normalX;
@@ -1019,6 +1058,7 @@ export function advance(scene, runtime, dt, opts = {}) {
           const supp = runtime._supportStates?.get(tr.el.id);
           const vRel = supp ? vn - (supp.vx * normalX + supp.vy * normalY) : vn;
           const smoothJoin = guided && prevContacts.size > 0 && !prevContacts.has(tr.el.id);
+          const microRest = !guided && !smoothJoin && pairE > 1e-9 && Math.abs(vRel) < 50;
           if (!smoothJoin && vRel > 1e-9) continue;
           const push = target - signed;
           rt.state.x += nx * push;
@@ -1030,10 +1070,25 @@ export function advance(scene, runtime, dt, opts = {}) {
             rt.state.vy = speed * dir * ty;
           } else if (vRel < 0) {
             const kick = guided ? 1 : 1 + pairE;
-            if (supp && !guided) {
+            if (microRest && supp) {
               const m = Math.max(0.01, b.params.mass || 1);
               const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
-              const j = -(1 + pairE) * vRel / (1 / m + 1 / M);
+              const j = -vRel / (1 / m + 1 / M);
+              rt.state.vx += j / m * normalX;
+              rt.state.vy += j / m * normalY;
+              supp.vx -= j / M * normalX;
+              supp.vy -= j / M * normalY;
+              supp.resting = false;
+              curContacts.add(tr.el.id);
+            } else if (microRest) {
+              rt.state.vx -= vn * normalX;
+              rt.state.vy -= vn * normalY;
+              curContacts.add(tr.el.id);
+            } else if (supp) {
+              const m = Math.max(0.01, b.params.mass || 1);
+              const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
+              const eEff = guided ? 0 : pairE; // guided：持续约束不反弹，只消去法向相对速度
+              const j = -(1 + eEff) * vRel / (1 / m + 1 / M);
               rt.state.vx += j / m * normalX;
               rt.state.vy += j / m * normalY;
               supp.vx -= j / M * normalX;
@@ -1044,19 +1099,25 @@ export function advance(scene, runtime, dt, opts = {}) {
               rt.state.vy -= kick * vn * normalY;
             }
           }
-          if (guided || pairE <= 1e-9) {
-            curContacts.add(tr.el.id);
-            // 摩擦（沿轨道方向减速）
-            const fric = tr.el.props?.friction ?? 0;
-            if (fric > 0) {
-              const vt = rt.state.vx * tx + rt.state.vy * ty;
-              const dec = Math.min(Math.abs(vt), fric * gPx * Math.cos(tr.rot) * h);
-              const s = Math.sign(vt);
-              rt.state.vx -= s * dec * tx;
-              rt.state.vy -= s * dec * ty;
+          if (guided || pairE <= 1e-9 || microRest) curContacts.add(tr.el.id);
+          // 摩擦（沿轨道方向减速）：任何实际接触都施加，不能因弹性1/未 guided 而跳过。
+          const fric = tr.el.props?.friction ?? 0;
+          if (fric > 0) {
+            const vt = rt.state.vx * tx + rt.state.vy * ty;
+            const dec = Math.min(Math.abs(vt), fric * gPx * Math.cos(tr.rot) * h);
+            const s = Math.sign(vt);
+            const dvx = -s * dec * tx, dvy = -s * dec * ty;
+            rt.state.vx += dvx;
+            rt.state.vy += dvy;
+            if (supp) {
+              const m = Math.max(0.01, b.params.mass || 1);
+              const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
+              supp.vx -= dvx * m / M;
+              supp.vy -= dvy * m / M;
+              supp.resting = false;
             }
           }
-          if (!guided && !supp && vn < 0 && pairE >= 1 - 1e-9 && b.params.drag === 0) {
+          if (!guided && !supp && !microRest && vn < 0 && pairE >= 1 - 1e-9 && b.params.drag === 0) {
             correctElasticEnergy(rt, prevVx, prevVy, prevY, gPx);
           }
           rt.landed = false;
@@ -1077,10 +1138,11 @@ export function advance(scene, runtime, dt, opts = {}) {
           const pairE = Math.max(0, Math.min(1, b.restitution * tr.elasticity));
           if (vRel < 0) {
             const kick = guided ? 1 : 1 + pairE;
-            if (supp && !guided) {
+            if (supp) {
               const m = Math.max(0.01, b.params.mass || 1);
               const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
-              const j = -(1 + pairE) * vRel / (1 / m + 1 / M);
+              const eEff = guided ? 0 : pairE;
+              const j = -(1 + eEff) * vRel / (1 / m + 1 / M);
               rt.state.vx += j / m * normalX;
               rt.state.vy += j / m * normalY;
               supp.vx -= j / M * normalX;
@@ -1139,10 +1201,14 @@ export function advance(scene, runtime, dt, opts = {}) {
             rt.state.vy = speed * dir * ux;
           } else if (vRel < 0) {
             const kick = guided ? 1 : 1 + pairE;
-            if (supp && !guided) {
+            if (supp) {
               const m = Math.max(0.01, b.params.mass || 1);
               const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
-              const j = -(1 + pairE) * vRel / (1 / m + 1 / M);
+              // guided 是持续约束（e=0 只去掉法向相对速度）；新撞击才用 pairE 反弹。
+              // 两种都要把法向冲量的反作用传给未锚定圆轨，否则圆轨静着而球转向，
+              // 球+圆轨总动量会漂移（1.3.4 的圆轨持续接触 bug）。
+              const eEff = guided ? 0 : pairE;
+              const j = -(1 + eEff) * vRel / (1 / m + 1 / M);
               rt.state.vx += j / m * normalX;
               rt.state.vy += j / m * normalY;
               supp.vx -= j / M * normalX;
@@ -1167,8 +1233,16 @@ export function advance(scene, runtime, dt, opts = {}) {
               if (Math.abs(vt) > 1e-9 && dvMax > 0) {
                 const dec = Math.min(Math.abs(vt), dvMax);
                 const sgn = Math.sign(vt);
-                rt.state.vx -= sgn * dec * tx;
-                rt.state.vy -= sgn * dec * ty;
+              const dvx = -sgn * dec * tx, dvy = -sgn * dec * ty;
+              rt.state.vx += dvx;
+              rt.state.vy += dvy;
+              if (supp) {
+                const m = Math.max(0.01, b.params.mass || 1);
+                const M = Math.max(0.01, Number.isFinite(tr.el.props?.mass) ? tr.el.props.mass : 1);
+                supp.vx -= dvx * m / M;
+                supp.vy -= dvy * m / M;
+                supp.resting = false;
+              }
               }
             }
           }
@@ -1215,7 +1289,7 @@ export function advance(scene, runtime, dt, opts = {}) {
 
       // 子步末地面兜底：圆形/斜面等约束可能在本子步后段把球推到地面以下。
       // 只有本子步起点在地面之上的球才被压回；本来就在地面下方的球继续下落。
-      if (world.hasGround) {
+      if (world.hasGround && rt.state.x >= world.groundMinX && rt.state.x <= world.groundMaxX) {
         const floorEnd = world.groundY - b.radius;
         if (prevY <= floorEnd + 1e-6 && rt.state.y > floorEnd + 1e-9) {
           rt.state.y = floorEnd;
